@@ -17,6 +17,12 @@ html, body {
   width: 100%;
   height: 100%;
   touch-action: none;
+  /* fixed + 不透明底色：iOS 26/27 主屏 app 在顶部正中找 fixed / sticky、铺满宽度、底色不透明的元素，拿它的颜色填状态栏，找不到就加模糊带
+     （WebGL 画了什么它不读，只读这里的 background-color）。body 上别的都是 fixed、z ≥ 5，画布照旧垫在最底下。
+     见家族根 ai-docs/20261210-ios-standalone-top-blur-bottom-gap-survey.md */
+  position: fixed;
+  inset: 0;
+  background-color: #0b0d10;
 }
 
 button {
