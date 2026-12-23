@@ -88,6 +88,11 @@ async function main() {
     await page.click("#pcScreenStatsToggle");
     await wait(() => /fps|帧/.test(document.getElementById("pcScreenStats").textContent));
     console.log("built PWA + flat WebRTC", await page.textContent("#pcScreenStats"));
+    assert.match(await page.textContent("#pcScreenStats"), /最长呈现间隔 [0-9]+ 毫秒/);
+    await page.click("#pcScreenVideo");
+    assert.equal(await page.isVisible("#pcScreenStats"),false);
+    await page.click("#pcScreenVideo");
+    await wait(() => /净丢包/.test(document.getElementById("pcScreenStats").textContent));
     await page.click("#pcScreenClose");
     await wait(() => window.deletes === 1 && !window.__pcScreenDebug().running);
     await page.reload();

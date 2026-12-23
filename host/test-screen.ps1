@@ -1,6 +1,6 @@
 # GPT-6（小版本、变体未知）· Codex · 2026-12-23
 # 用 pack.sh 的全新、未安装、无 config.json 的包验证。只在回环开临时端口，绝不运行 cast。
-param([Parameter(Mandatory=$true)][string]$Kit)
+param([Parameter(Mandatory=$true)][string]$Kit,[switch]$Playback)
 $ErrorActionPreference = 'Stop'
 if ((Test-Path "$Kit\config.json") -or (Test-Path "$Kit\mediamtx.yml")) { throw 'Use a fresh, unconfigured kit' }
 . "$Kit\scripts\common.ps1"
@@ -11,6 +11,19 @@ foreach ($f in Get-ChildItem "$Kit\scripts\*.ps1") {
 }
 Import-Helper
 $cfg = Get-KitDefaults
+# Game settings must not alter full desktop or non-AMF encoders.
+foreach ($encoder in 'amf','nvenc','qsv','mf','x264') {
+  $desk = (Get-EncoderPlan $cfg $encoder).enc
+  $game = (Get-EncoderPlan $cfg $encoder -Game).enc
+  if ($encoder -eq 'amf') {
+    if ($game -notcontains '+low_delay' -or $game -notcontains 'passthrough' -or $game -notcontains '1:90000') { throw 'game AMF settings' }
+    if ($desk -contains '+low_delay' -or $desk -contains 'passthrough') { throw 'desktop changed' }
+    $cfg.gameLowDelay = $false; $cfg.gamePassthrough = $false
+    $game = (Get-EncoderPlan $cfg $encoder -Game).enc
+    $cfg.gameLowDelay = $true; $cfg.gamePassthrough = $true
+  }
+  if (($desk -join ' ') -ne ($game -join ' ')) { throw "unexpected encoder change $encoder" }
+}
 $cfg.lan = $true
 $cfg.pin = '111111'
 Initialize-ViewerPins $cfg
@@ -46,6 +59,11 @@ if (!$text.Contains("webrtcAddress: '127.0.0.1:$($cfg.httpPort)'") -or !$text.Co
 Write-MediamtxConfig $cfg $null
 $text = [IO.File]::ReadAllText($script:YmlPath) -replace '(?m)^    runOnDemand: .+$', "    runOnDemand: ''"
 if ($text.Contains('cast.ps1') -or $text -match '192.168|100.96' -or !$text.Contains("webrtcLocalUDPAddress: '127.0.0.1:$($cfg.udpPort)'")) { throw 'not isolated' }
+if ($Playback) {
+  $webPort = Get-FreePort
+  $origin = "http://127.0.0.1:$webPort"
+  $text = $text -replace '(?m)^webrtcAllowOrigins:.*$', "webrtcAllowOrigins: [`"$origin`"]"
+}
 [IO.File]::WriteAllText($script:YmlPath,$text)
 Check-Config
 function Check-Read($path,$pin,$expected) {
@@ -77,6 +95,7 @@ try {
   Check-Read screen $cfg.pin 200
   Check-Read game $cfg.pin 200
   Check-Read game 'invalid' 401
+  if ($Playback) { . "$PSScriptRoot\test-playback.ps1" }
   Write-Output 'OK PS5 scripts + helper, migration, TLS/game, tailnet, loopback MediaMTX access matrix'
 } finally {
   if (!$p.HasExited) { $p.Kill(); [void]$p.WaitForExit(4000) }

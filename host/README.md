@@ -16,6 +16,25 @@
 - 无 VPN 的可选路线需要已有可信域名、证书和家庭专用网络。把证书链和私钥以 PEM 存为安装目录的 server.crt、server.key，保护私钥。在 config.json 里填 lanIp（家庭网卡 IPv4）和 lanName（解析到该地址且证书覆盖的域名），运行「允许局域网设备观看」。该模式独占端口，暂停 tailnet 和整屏。只监听所选 IPv4，启动时校验专用网络名称，放行规则限定本程序、专用网络、接口、本机地址、同子网及两个端口。保留阻止规则。切网前先撤销，不会实时追踪同名网络或地址复用。用「撤销局域网放行」恢复 tailnet。勿绕过证书警告。
 - 无真实设备的回归可在 Windows 用 `host/test-screen.ps1 -Kit <全新空配置包目录>`（测试源码用 UTF-8 读取）验脚本、两套配置与回环权限。另用 `PW=<playwright 绝对路径> CHROME=<Chromium 路径> node test/screen-browser.cjs` 验本地网页、两个合成 WebRTC 端点和模拟 XR 事件。两项均不读用户屏幕。
 
+## 游戏时的延迟和回归
+
+> GPT-6（小版本、变体未知）· Codex · 2026-12-23。对应 [第 10 刀的回环实测](../ai-docs/workorders/pc-stream.md)。
+
+更新包默认开启两项，只在 game + amf 生效。要对照时将安装目录 config.json 的 gameLowDelay（提前取包）或 gamePassthrough（保留时间戳和按实际间隔强制 IDR）改成 false，再运行「重新启动」。两项都关即原编码参数。若只看游戏出现问题，不会自动抓桌面。桌面和其他编码器沿用原参数。
+
+Windows PowerShell 5.1 在仓根运行以下命令。传给第一项的目录须为本次打出的全新、无配置包。测试脚本只在回环端口操作合成画面，不要指向已安装主机。第二项需要 Windows FFmpeg 9.1 支持的 AMD 硬编。不要把测试生成的 yml、日志或配置发给别人。
+
+```powershell
+$kit = (Resolve-Path '.\host\out\20261223\RealHome-PC-Screen').Path
+.\host\test-screen.ps1 -Kit $kit -Playback
+.\host\test-latency.ps1 -Kit $kit -Size 1920x1080 -Rounds 2
+.\host\test-latency.ps1 -Kit $kit -Jitter
+```
+
+- `-Playback` 用独立临时配置的无头 Edge 读合成 H.264，复用网页的 pcScreenWhep.js，测试中途加入和重新观看。无此参数只查配置、编码参数和访问权限。测试配置禁用真实采集钩子。
+- `test-latency.ps1` 用 realtime 节流的 testsrc2，保留时间戳、去掉中间一秒。接收端 FFmpeg 监听回环 RTSP/TCP，解码、计帧。输出的是发送端日志中相同 PTS 的 encoder 输入至出包耗时（毫秒），不含真实采集、Wi-Fi、接收方和屏幕。启动及停顿前后的过渡帧排除，停顿前最后一帧另列。两项分别开关，附测 vfr。可用 `-Jitter` 改变帧间隔。
+- 二维数据栏显示最近一段的解码率、缓冲实际/目标/最低、解码耗时、净丢包、丢帧、冻结和最长呈现间隔。仅可见时在内存计算。静止时可能为零帧。净丢包可因迟到而为负，呈现间隔也受浏览器回调节拍和静止时长影响。
+
 ## 文件
 
 - `pack.sh`：打包。把 `kit/` 加上两个第三方程序拼成 `RealHome-PC-Screen/` 和完整安装及脚本更新两个 zip。

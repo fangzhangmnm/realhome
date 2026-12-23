@@ -137,17 +137,30 @@ describe("pc screen stats", () => {
   it("差分：帧率、缓冲毫秒、解码毫秒、丢包", () => {
     const d = statsDelta(s(1000, 100, 100, 3.0, 0.2), s(2000, 160, 160, 5.4, 0.32, 3));
     near(d.fps, 60); near(d.bufferMs, 40); near(d.decodeMs, 2); eq(d.lost, 3);
-    eq(formatStats(d), "1280×720 · 60 帧/秒 · 缓冲 40 毫秒 · 解码 2.0 毫秒 · 丢包 3");
+    assert(formatStats(d).includes("解码 60 帧/秒"));
+    assert(formatStats(d).includes("本段净丢包 3"));
   });
-  it("分母为 0（这一秒没出帧）或没有上一次取样：跳过", () => {
-    eq(statsDelta(s(1000, 100, 100, 3, 0.2), s(2000, 100, 100, 3, 0.2)), null);
-    eq(statsDelta(s(1000, 100, 100, 3, 0.2), s(2000, 130, 100, 3, 0.3)), null, "缓冲的分母为 0");
-    eq(statsDelta(null, s(2000, 100, 100, 3, 0.2)), null);
+  it("只除以同一个区间的有效分母，零帧不沿用旧值", () => {
+    const start = s(1000, 100, 100, 3, 0.2, 8);
+    const d = statsDelta(start, s(2000, 100, 100, 3, 0.2, 7));
+    eq(d.fps, 0); eq(d.decodeMs, null); eq(d.bufferMs, null); eq(d.lost, -1);
+    eq(statsDelta(start, s(2000, 130, 100, 3, 0.3)).fps, 30);
+    eq(statsDelta(null, start), null); eq(statsDelta(start, start), null);
+    eq(statsDelta(start, s(2000, 2, 2, 0.1, 0.1)), null);
+    eq(statsDelta(start, { ...start, t: 2000, id: "new" }), null);
   });
-  it("浏览器不给的单项显示成 —", () => {
-    const prev = { t: 0, framesDecoded: 0, width: 640, height: 360 };
-    const cur = { t: 1000, framesDecoded: 30, width: 640, height: 360 };
-    eq(formatStats(statsDelta(prev, cur)), "640×360 · 30 帧/秒 · 缓冲 — 毫秒 · 解码 — 毫秒 · 丢包 —");
+  it("缓冲目标、最低值和丢包、丢帧、冻结均取本段差值", () => {
+    const a = { ...s(0, 100, 90, 2, 0.1, 7), jitterBufferTargetDelay: 1, jitterBufferMinimumDelay: 0.3, framesDropped: 3, freezeCount: 2 };
+    const b = { ...s(1000, 130, 140, 4, 0.2, 9), jitterBufferTargetDelay: 2, jitterBufferMinimumDelay: 0.8, framesDropped: 6, freezeCount: 3 };
+    const d = statsDelta(a, b);
+    near(d.bufferMs, 40); near(d.targetMs, 20); near(d.minimumMs, 10);
+    eq(d.dropped, 3); eq(d.freezes, 1); eq(d.lost, 2);
+    assert(formatStats(d, 32.7).includes("最长呈现间隔 33 毫秒"));
+  });
+  it("缺失指标显示未知，不假定零", () => {
+    const d = statsDelta({t:0}, {t:1000, width:640, height:360});
+    eq(d.fps,null); eq(d.bufferMs,null); eq(d.lost,null);
+    assert(formatStats(d).includes("目标 —，最低 —"));
   });
   it("只取视频的 inbound-rtp", () => {
     const report = new Map([

@@ -50,6 +50,8 @@ function Get-KitDefaults {
     lanIp          = ''
     lanName        = ''
     lanNetwork     = ''
+    gameLowDelay   = $true       # 仅游戏窗口 + AMF。设为 false 回到原来的出包门槛
+    gamePassthrough = $true      # 仅游戏窗口 + AMF。设为 false 恢复 RTSP 默认帧率策略
     maxHeight      = 1080        # 画面超过这么高才缩小
     fps            = 60
     bitrateKbps    = 15000
@@ -131,17 +133,27 @@ function Get-PrivateLan($cfg) {
 # --- 编码方案 ---
 # 每个方案 = 采集之后在滤镜链里接什么（chain）+ 编码器参数（enc）。安装时按顺序自检，第一个能用的记进配置。
 # amf 在 AMD 核显上实测过；其余几个是照文档写的备选，靠自检把关。
-function Get-EncoderPlans($cfg) {
+function Get-EncoderPlans($cfg, [switch]$Game) {
   $h = [int]$cfg.maxHeight; $b = [int]$cfg.bitrateKbps; $f = [int]$cfg.fps
   $color = @('-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv')
   $swChain = "hwdownload,format=bgra,scale=w=-2:h='min(ih\,$h)':flags=fast_bilinear:out_color_matrix=bt709:out_range=tv"
+  # AMF 的 ultralowlatency 之外，FFmpeg 默认还要等下一帧。只改游戏窗口。
+  $amfOptions = @()
+  $forceKey = 'expr:gte(t,n_forced*1)'
+  if ($Game -and $cfg.gameLowDelay) { $amfOptions += @('-flags:v','+low_delay') }
+  if ($Game -and $cfg.gamePassthrough) {
+    # 稀疏帧保持原时间戳。用 RTP 视频的 90 kHz 时基避免舍入到 1/60 秒。
+    $amfOptions += @('-fps_mode:v','passthrough','-enc_time_base:v','1:90000')
+    # 从上一次实际强制帧计时，静止后只发一次关键帧，不追补空档里的关键帧。
+    $forceKey = 'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+1))'
+  }
   $plans = @()
   $plans += @{
     name = 'amf'
     chain = "vpp_amf=w=-2:h='min(ih\,$h)':format=nv12:color_profile=bt709:out_color_range=studio"
     # AMD 的低延迟档不按 -g 出关键帧（实测只有开头一个），所以每秒强制一个 IDR，后来的观看端才接得上。
     enc = @('-c:v', 'h264_amf', '-usage', 'ultralowlatency', '-quality', 'speed', '-rc', 'cbr', '-b:v', "${b}k", '-bf', '0', '-async_depth', '1',
-            '-force_key_frames', 'expr:gte(t,n_forced*1)', '-forced_idr', '1') + $color
+            '-force_key_frames', $forceKey, '-forced_idr', '1') + $color + $amfOptions
   }
   $plans += @{
     name = 'nvenc'
@@ -165,8 +177,8 @@ function Get-EncoderPlans($cfg) {
   }
   return $plans
 }
-function Get-EncoderPlan($cfg, [string]$name) {
-  foreach ($p in (Get-EncoderPlans $cfg)) { if ($p.name -eq $name) { return $p } }
+function Get-EncoderPlan($cfg, [string]$name, [switch]$Game) {
+  foreach ($p in (Get-EncoderPlans $cfg -Game:$Game)) { if ($p.name -eq $name) { return $p } }
   return $null
 }
 

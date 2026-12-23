@@ -749,6 +749,8 @@ button {
 }
 .pc-view-toggle[aria-pressed="true"] { background: rgba(232, 214, 168, 0.18); color: #e8d6a8; }
 .pc-view-stats {
+  white-space: pre-line;
+  line-height: 1.5;
   padding: 0 4px 2px;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   font-size: 12px;

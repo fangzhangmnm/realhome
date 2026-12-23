@@ -20,3 +20,6 @@ worlds/*.glb
 worlds/index.json
 journal/
 .claude/
+
+# Local host packs may contain binaries or preconfigured credentials.
+/host/out/

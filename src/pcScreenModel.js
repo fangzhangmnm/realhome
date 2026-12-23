@@ -176,9 +176,14 @@ export function videoInboundSample(report) {
   report.forEach((r) => {
     if (r.type !== "inbound-rtp" || r.kind !== "video") return;
     out = {
+      id: r.id,
       t: r.timestamp,                                   // 毫秒
       framesDecoded: r.framesDecoded,
       jitterBufferDelay: r.jitterBufferDelay,           // 秒（累计）
+      jitterBufferTargetDelay: r.jitterBufferTargetDelay,
+      jitterBufferMinimumDelay: r.jitterBufferMinimumDelay,
+      freezeCount: r.freezeCount,
+      framesDropped: r.framesDropped,
       jitterBufferEmittedCount: r.jitterBufferEmittedCount,
       totalDecodeTime: r.totalDecodeTime,               // 秒（累计）
       packetsLost: r.packetsLost,
@@ -191,37 +196,46 @@ export function videoInboundSample(report) {
 
 /**
  * 两次取样之间的差分。缓冲 = Δ jitterBufferDelay / Δ jitterBufferEmittedCount，
- * 解码 = Δ totalDecodeTime / Δ framesDecoded。分母为 0（这一秒没出帧）返回 null，调用方跳过这一秒。
- * 浏览器不给的单项是 null。
+ * 解码 = Δ totalDecodeTime / Δ framesDecoded。静止区间显示 0 帧，只将无分母的指标标成未知。
+ * packetsLost 是累计净丢包，迟到的包可能让差值为负。换流和时钟回退要重新取基线。
  */
 export function statsDelta(prev, cur) {
-  if (!prev || !cur) return null;
+  if (!prev || !cur || prev.id !== cur.id) return null;
   const dt = (cur.t - prev.t) / 1000;
-  const dFrames = num(cur.framesDecoded) - num(prev.framesDecoded);
-  if (!(dt > 0) || !(dFrames > 0)) return null;
-  const dEmit = num(cur.jitterBufferEmittedCount) - num(prev.jitterBufferEmittedCount);
-  const dBuf = num(cur.jitterBufferDelay) - num(prev.jitterBufferDelay);
-  const dDec = num(cur.totalDecodeTime) - num(prev.totalDecodeTime);
-  if (!(dEmit > 0) && Number.isFinite(dEmit)) return null;
+  const diff = key => Number.isFinite(cur[key]) && Number.isFinite(prev[key]) ? cur[key] - prev[key] : null;
+  const count = key => {
+    const n = diff(key);
+    return n != null && n >= 0 ? n : null;
+  };
+  const avgMs = (key, n) => {
+    const seconds = count(key);
+    return seconds != null && n > 0 ? seconds * 1000 / n : null;
+  };
+  const frames = diff("framesDecoded");
+  const emitted = diff("jitterBufferEmittedCount");
+  if (!(dt > 0) || frames < 0 || emitted < 0) return null;
   return {
     width: cur.width,
     height: cur.height,
-    fps: dFrames / dt,
-    bufferMs: Number.isFinite(dBuf / dEmit) ? (dBuf / dEmit) * 1000 : null,
-    decodeMs: Number.isFinite(dDec) ? (dDec / dFrames) * 1000 : null,
-    lost: Number.isFinite(num(cur.packetsLost)) ? num(cur.packetsLost) : null,
+    fps: frames == null ? null : frames / dt,
+    bufferMs: avgMs("jitterBufferDelay", emitted),
+    targetMs: avgMs("jitterBufferTargetDelay", emitted),
+    minimumMs: avgMs("jitterBufferMinimumDelay", emitted),
+    decodeMs: avgMs("totalDecodeTime", frames),
+    lost: diff("packetsLost"),
+    dropped: count("framesDropped"),
+    freezes: count("freezeCount"),
   };
 }
-function num(v) { return typeof v === "number" ? v : NaN; }
 
 /** @param {NonNullable<ReturnType<typeof statsDelta>>} d */
-export function formatStats(d) {
-  const f = (v, digits) => (v == null ? "—" : v.toFixed(digits));
+export function formatStats(d, maxGapMs = null) {
+  const f = (v, digits = 0) => v == null ? "—" : v.toFixed(digits);
+  const size = d.width && d.height ? d.width + "×" + d.height : "—";
   return [
-    d.width && d.height ? `${d.width}×${d.height}` : "—",
-    `${f(d.fps, 0)} 帧/秒`,
-    `缓冲 ${f(d.bufferMs, 0)} 毫秒`,
-    `解码 ${f(d.decodeMs, 1)} 毫秒`,
-    `丢包 ${d.lost == null ? "—" : d.lost}`,
-  ].join(" · ");
+    [size, "解码 " + f(d.fps) + " 帧/秒", "每帧 " + f(d.decodeMs, 1) + " 毫秒"].join(" · "),
+    "缓冲 " + f(d.bufferMs) + " 毫秒（目标 " + f(d.targetMs) + "，最低 " + f(d.minimumMs) + "）",
+    "本段净丢包 " + f(d.lost) + " · 丢帧 " + f(d.dropped) + " · 冻结 " + f(d.freezes),
+    "最长呈现间隔 " + f(maxGapMs) + " 毫秒",
+  ].join("\n");
 }

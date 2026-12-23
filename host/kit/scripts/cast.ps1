@@ -14,7 +14,7 @@ function Write-Log([string]$s) { Add-Content -Path $log -Encoding UTF8 -Value ("
 
 try {
   Import-Helper
-  $plan = Get-EncoderPlan $cfg ([string]$cfg.encoder)
+  $plan = Get-EncoderPlan $cfg ([string]$cfg.encoder) -Game:($Source -eq 'game')
   if (-not $plan) { $plan = Get-EncoderPlan $cfg 'x264' }
   $fps = [int]$cfg.fps
 

@@ -35,6 +35,32 @@ export function createPcScreenFullView({
   let statsSeq = 0;          // 每次开 / 关「数据」换一个代号，迟到的 getStats 结果对不上就丢掉
   let prevConn = null;
   let prevSample = null;
+  let callbackId = null;
+  let lastPresentation = null;
+  let maxGapMs = null;
+
+  // 仅在数据栏可见时观察浏览器向合成器提交新帧的间隔。停看、换流都丢掉旧样本。
+  function resetSamples(observe) {
+    statsSeq++;
+    prevConn = null;
+    prevSample = null;
+    lastPresentation = maxGapMs = null;
+    if (callbackId != null) video.cancelVideoFrameCallback?.(callbackId);
+    callbackId = null;
+    statsEl.textContent = "正在取数据…";
+    if (!observe || !video.srcObject || !video.requestVideoFrameCallback) return;
+    const seq = statsSeq;
+    function presented(_, meta) {
+      if (seq !== statsSeq) return;
+      const t = meta.presentationTime;
+      if (Number.isFinite(t)) {
+        if (lastPresentation != null && t > lastPresentation) maxGapMs = Math.max(maxGapMs ?? 0, t - lastPresentation);
+        lastPresentation = t;
+      }
+      callbackId = video.requestVideoFrameCallback(presented);
+    }
+    callbackId = video.requestVideoFrameCallback(presented);
+  }
 
   const canFullscreen = typeof root.requestFullscreen === "function" && document.fullscreenEnabled !== false;
   if (canFullscreen) show(fullscreenButton); else hide(fullscreenButton);
@@ -42,6 +68,7 @@ export function createPcScreenFullView({
   function setStream(stream) {
     if (video.srcObject === stream) return;
     video.srcObject = stream;
+    resetSamples(statsTimer != null);
     // 关了之后才回来的 play() 结果不用管：失败时画面区就是黑的，状态字照常显示。
     if (stream) quiet(video.play());
   }
@@ -58,24 +85,23 @@ export function createPcScreenFullView({
     if (!conn) { prevConn = null; prevSample = null; return; }
     let report;
     try { report = await conn.pc.getStats(); } catch { return; }
-    if (my !== statsSeq || !open || !statsOn) return;
+    if (my !== statsSeq || !open || !statsOn || conn !== getConnection()) return;
     const cur = videoInboundSample(report);
-    if (conn !== prevConn) { prevConn = conn; prevSample = cur; return; }   // 换了连接：这一秒跳过
+    if (conn !== prevConn) { prevConn = conn; prevSample = cur; maxGapMs = null; return; }
     const d = statsDelta(prevSample, cur);
     prevSample = cur;
-    if (d) statsEl.textContent = formatStats(d);                         // 分母为 0：这一秒跳过
+    statsEl.textContent = d ? formatStats(d, maxGapMs) : "正在取数据…";
+    maxGapMs = null;
   }
   function startStats() {
-    stopStats();
-    prevConn = null;
-    prevSample = null;
-    statsEl.textContent = "正在取数据…";
+    if (statsTimer != null) return;
+    resetSamples(true);
     show(statsEl);
     sampleStats();
     statsTimer = setInterval(sampleStats, STATS_INTERVAL_MS);
   }
   function stopStats() {
-    statsSeq++;
+    resetSamples(false);
     if (statsTimer != null) { clearInterval(statsTimer); statsTimer = null; }
     hide(statsEl);
   }
@@ -101,7 +127,8 @@ export function createPcScreenFullView({
   root.addEventListener("click", (e) => {
     e.stopPropagation();
     if (bar.contains(e.target)) return;
-    bar.classList.toggle("hidden");
+    const hidden = bar.classList.toggle("hidden");
+    if (hidden) stopStats(); else if (statsOn) startStats();
   });
   closeButton.addEventListener("click", (e) => { e.stopPropagation(); closeView(); });
   statsButton.addEventListener("click", (e) => {
