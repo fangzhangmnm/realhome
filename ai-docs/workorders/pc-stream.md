@@ -12,12 +12,45 @@
 | 3 | review | 1,2 | 主机包：按需采集、硬编、只读发布、安装和卸载 |
 | 4 | review | 2 | RealHome 里的全屏看和房间里的屏幕 |
 | 5 | review | 3,4 | 在主机上安装，经 tailnet 验证画面和延迟 |
-| 6 | todo | 5 | Quest 真机：局域网放行、https 页面连 http 地址、VR 里的房间屏幕 |
+| 6 | todo | 5 | Quest 先能玩：核实只看游戏的连接，平面出画，再验房间屏幕和次日重进 |
 | 7 | discuss | 1 | 办公用的远程键鼠 |
 | 8 | later | 5 | 游戏声音 |
 | 9 | later | 6 | 世界里用标记定屏幕位置；VR 里换媒体层 |
-| 10 | discuss | 5 | 延迟：去掉链路上所有缓冲；架空浏览器的视频管线 |
+| 10 | todo | 6 | 延迟：先用配置和小改动去掉为平滑、保帧付出的等待 |
+| 11 | discuss | 10 | 延迟研究：绕过浏览器视频管线、编传协同和渐进更新 |
 <!-- /pwa-workorder -->
+
+## 2026-12-23 接续 · 先玩起来，再优化，最后研究
+
+> GPT-6（小版本、变体未知）· Codex · 2026-12-23。依据仓主本轮「第一刀我们优先解决把quest给接上去，先能玩」及补充「low hanging fruit」「配置和简单的自己手搓绕路里面尽量干掉为了流畅和不丢帧而付的税」。按这个顺序把原延迟题分成容易验证的改动与后续研究。下文的具体试法是复审建议。代码基线为 RealHome 本地 main `ecd5edf`。本次只讨论和验证假设，未改运行程序、网络或真机。
+
+仓主判断目前的延迟尚能靠装备打低等级怪、推进主线。前两个阶段保留 GenAI / 大睡的体验目标，优先让人能用，技术选项由接手者自己验证。后面再由仓主深入参与研究。**没有要求先达到某个毫秒数。** 同日早些时候 Fable 的测量与原话保留下文，原来的预测数字、待决问题和安装步骤按历史背景读。
+
+### Quest 接入
+
+- 主机第二次安装和经 tailnet 出画已有记录，不重复安装。保留 4K 桌面、1080p 串流上限、无线、现有码率上限和 Xbox 直连主机。先从开发版 `/realhome/dev/?screen=1` 验平面，再用房间屏幕验画面持续更新和双扳机移屏。看得见、手柄能打当前任务、退出重进不重配，记下实际几次点按。平面能用就先给人玩，房间的问题另记，不能写成 XR 已验。摘戴、停看、退出游戏、切应用分别查有没有停在旧帧、误采别的窗口或意外续看。
+- 首选复用能到达的受保护入口。若头显已在 tailnet，直接试现有 HTTPS，确认连接实际是否直连。尚未验证这台 Quest 的 VPN、证书和[局域网访问支持](https://developer.chrome.com/docs/modern-web-guidance/guides/security/local-network-access)。若走家庭 LAN，先用无口令的合成画面分辨是页面访问、握手、媒体 UDP、解码还是 XR 贴图失败。先保住平面入口。若用主机自带 `/game/` 播放页，仍须保护信令，它只能验证平面观看。
+- **别直接照旧说明点放行。** [lan.ps1](../../host/kit/scripts/lan.ps1) 对所有网络配置文件的 LocalSubnet 放行，还会移除该程序现有的入站阻止规则，撤销没有还原它们。[common.ps1](../../host/kit/scripts/common.ps1) 的 LAN 模式监听所有网卡，游戏和整屏共用 PIN，额外的整屏来源限制仍在。网页的 [Basic](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Authentication) 在 HTTP 上传递可读凭据。局域网做法优先可信 HTTPS、独立的仅游戏观看许可、只在指定家庭网络放行且保留旧规则。浏览器允许访问不代表信令加密。公开页的来源白名单也不等于设备身份。
+- [窗口选择](../../host/kit/scripts/common.ps1)默认 `autoFullscreen=true`，游戏不在时可能选中其他全屏前台程序。[cast.ps1](../../host/kit/scripts/cast.ps1) 在窗口自检失败且目标铺满显示器时会回退到抓整屏。第二次安装记录说自检通过，不能据此说已经发生过整屏回退。只看游戏时两处都应收紧，目标不存在或采集失败就报不可用。另查 [pcScreen.js](../../src/pcScreen.js) 的 `panelShown()` 以已加载世界为条件，不能从「回菜单」推断停播。锁屏采集不到图像也不能证明旧授权已失效。
+- [托盘图标](../../host/kit/scripts/tray.ps1)检查的是本包 MediaMTX 与 FFmpeg 的进程。绿色最多说明两者都在跑，包括最后一位观众离开后的采集宽限期。验收以接收状态和实际停采为准。当前「数据」页不能当成按键到镜片的延迟计。
+
+### 最先比较的两项
+
+以原配置作对照，单独改甲、单独改乙，最后合用。用同一段持续移动、静止一秒、恢复转镜的合成窗口，再用实际游戏验证。固定输出分辨率、码率、采集源、网络和功耗设置。每次只留确实改善的改动。
+
+甲、**试输出端 `-flags:v +low_delay`**。主机包钉 FFmpeg 9.1。当前 AMD 路径已有 `-usage ultralowlatency -bf 0 -async_depth 1` 和强制 IDR。[AMF 包装层](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavcodec/amfenc.c#L558-L608) 的取包门槛为非负 B 帧数加上未设 [LOW_DELAY](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavcodec/options_table.h#L70) 时的一帧。它和 AMF 的 `-latency 1` 是两个开关。60 fps 的一帧约 16.7 ms，能解释开发机 73 与 58 ms 的差距是一种假设。观察编码出包、最后一帧能否及时出来、积压和游戏帧时间。提早取包也可能阻塞等待硬件。不能把吞吐 400 fps 换算成每帧只等 2.5 ms，不能仅凭整链差值断定要写 GPU 内核。
+
+乙、**窗口路径试 `-fps_mode:v passthrough`，必要时对照 `vfr`**。[gfxcapture](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavfilter/vsrc_gfxcapture_winrt.cpp#L1288-L1369) 的 60 是上限，静止时可能没帧。[RTSP 输出标志](https://github.com/FFmpeg/FFmpeg/blob/n9.1/libavformat/rtspenc.c#L241)和[自动帧率选择](https://github.com/FFmpeg/FFmpeg/blob/n9.1/fftools/ffmpeg_mux_init.c#L782-L803)却会走固定帧率一类的处理。恢复时检查补帧、成批出包、重复时间戳、画面破损、关键帧间隔及新接收端能否起播。避免拿静止时的低 FPS 当故障，也别为保持帧数重发旧画面。
+
+本次小实验用开发环境 Linux FFmpeg 6.1.1、libx264、无 B 帧、本机 RTSP/TCP 回环。输入为两秒 60 fps 的 128×72 测试图，删掉编号 30–89 的帧，保留时间戳。默认输出收到 120 帧，发送端 `dup_frames=60`，passthrough 和 vfr 各收到 60 帧，重复为零。只验证补帧机制。没有用 Windows 9.1、AMF 或真实时间节奏测这一项，更没有证明 137 ms 的原因。
+
+### 其余判断与停手点
+
+- 目标是每次显示尽量新的可用画面。拥堵时先丢尚未编码的旧输入，呈现时只取最新解码帧。不能随意丢 H.264 的参考帧或任意分片，无 B 帧也有 P 帧依赖。不要为追求零缓冲顺手关掉所有丢包恢复。保留对照，观察受损后多久重新看清动作。
+- [当前接收端](../../src/pcScreenWhep.js)已请求 [jitterBufferTarget=0](https://developer.mozilla.org/en-US/docs/Web/API/RTCRtpReceiver/jitterBufferTarget)，这是偏好。若仍慢，先对照平面与 XR。小实验可在支持的浏览器用 [MediaStreamTrackProcessor](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrackProcessor/MediaStreamTrackProcessor) 只留一张最新 VideoFrame，换帧立即释放旧帧。只能省解码之后的等待。若代价超过收益，保留当前 VideoTexture。主机提示极低播放延迟需确认发送端和浏览器支持，别只改 SDP 就当生效。
+- [数据栏](../../src/pcScreenModel.js) 的缓冲是区间平均、丢包是累计、帧率是解码率。按需在内存对照接收缓冲实际值/目标/最低值、解码、丢包增量、冻结和新帧呈现间隔，[统计项](https://www.w3.org/TR/webrtc-stats/)缺失显示未知。零解码帧的区间也要能看见。开发机无头浏览器能比较回归，不能测到镜片发光。无需先建全量遥测。
+- 发布段是本机 RTSP/TCP，媒体段 WebRTC/UDP，tailnet 的外层还可能经 [DERP 或中继](https://tailscale.com/docs/reference/connection-types)。不要仅凭接收缓冲上涨认定无线丢包。先查直连和出包突发，必要时比较更低码率，别靠多占带宽。窗口与整屏的采集源、补帧策略和内容均不同，旧数据不能直接作因果对照。
+- WebCodecs 仍有解码与合成节拍。[标准 AVC 输入](https://www.w3.org/TR/webcodecs-avc-codec-registration/)按访问单元组织，直接按条解一个普通 H.264 帧有约束，独立分块与粗图先到可以另研。用新鲜的粗图先显示，细节只补同一时刻尚有价值的区域，旧帧的细节不挡新动作。[Salsify](https://www.usenix.org/conference/nsdi18/presentation/fouladi)、[Pudica](https://www.usenix.org/conference/nsdi24/presentation/wang-shibo)、[AFR](https://www.usenix.org/conference/nsdi23/presentation/meng) 可供研究编传协同、拥塞与帧率控制，不支持对本机报确定的毫秒数。以往关于 APK、绕开播放管线、自写编码器的延迟和码率倍数均未验证。真正要自研协议、编码或重做客户端时，再和仓主一起展开。
 
 ## 选定的路径（第 1 刀的结论）
 
@@ -155,11 +188,9 @@ GPT 的报告把 Piik 排第一。三项独立审查（各读源码 / 一手资�
 5. 办公远程键鼠（之前的建议是 Sunshine + Moonlight）。
 6. 这条路和 Virtual Desktop、XREAL 各管什么。
 
-## 还要人做的（第 5、6 刀的入口）
+## 主机安装后的接续
 
-1. 在主机上双击「安装 RealHome PC 屏幕.cmd」（在 TinyLili 临时区那个文件夹里）。
-2. iPad 上打开 RealHome 开发版，填配对信息页上的地址和口令。
-3. Quest：先在主机上运行「允许局域网设备观看.cmd」（管理员确认一次），再在 Quest 浏览器里试。https 页面连 http 地址在 Quest 上通不通是未知数；不通的话两条路：Quest 装 Tailscale，或用主机自带的播放页（只能平面看）。
+GPT-6（小版本、变体未知）· Codex · 2026-12-23，依据上方第二次安装记录和本轮复审。原来的安装与 iPad 出画已走过。Quest 从本文开头的「Quest 接入」继续，原先直接开局域网的步骤暂停，待核实凭据、窗口边界和防火墙规则。
 
 ## 第 7 刀（办公远程键鼠）要 user 定
 
