@@ -69,6 +69,11 @@ try {
     $diag.Add("cpu: $($cpu.Name)")
     foreach ($g in (Get-CimInstance Win32_VideoController)) { $diag.Add("gpu: $($g.Name) driver $($g.DriverVersion) $($g.CurrentHorizontalResolution)x$($g.CurrentVerticalResolution)@$($g.CurrentRefreshRate)") }
   } catch { $diag.Add("sysinfo failed: $($_.Exception.Message)") }
+  # 网络和防火墙的现状（只读）：画面这一路连不上时，多半要看这几行。
+  try {
+    foreach ($n in (Get-NetConnectionProfile)) { $diag.Add("network: $($n.InterfaceAlias) category=$($n.NetworkCategory)") }
+    foreach ($r in (Get-NetFirewallRule -DisplayName 'Tailscale*' -ErrorAction SilentlyContinue)) { $diag.Add("firewall rule: $($r.DisplayName) dir=$($r.Direction) action=$($r.Action) enabled=$($r.Enabled) profile=$($r.Profile)") }
+  } catch { $diag.Add("netinfo failed: $($_.Exception.Message)") }
 
   Build-Helper
   Import-Helper

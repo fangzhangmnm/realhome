@@ -327,6 +327,9 @@ describe("pc screen address", () => {
   it("本地网络访问：只有 https 页面连 http 地址才带 targetAddressSpace（added 2026-12-22 by Claude Opus 5.5）", () => {
     eq(JSON.stringify(fetchInitForTarget("https:", "http://192.168.1.20:8889/game/whep")), JSON.stringify({ targetAddressSpace: "local" }));
     eq(JSON.stringify(fetchInitForTarget("http:", "http://192.168.1.20:8889/game/whep")), "{}");
+    eq(JSON.stringify(fetchInitForTarget("https:", "http://gamepc:8889/game/whep")), JSON.stringify({ targetAddressSpace: "local" }), "主机名也带");
+    eq(JSON.stringify(fetchInitForTarget("https:", "http://127.0.0.1:8889/game/whep")), "{}", "回环不带");
+    eq(JSON.stringify(fetchInitForTarget("https:", "http://localhost:8889/game/whep")), "{}", "回环不带");
     eq(JSON.stringify(fetchInitForTarget("https:", "https://host.example.ts.net/game/whep")), "{}");
     eq(JSON.stringify(fetchInitForTarget("https:", "not a url")), "{}");
   });

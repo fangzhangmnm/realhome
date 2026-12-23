@@ -64,18 +64,21 @@ export function whepUrlFromAddress(input, defaultPath = DEFAULT_PATH) {
 }
 
 /**
- * 从 https 页面连 http 的局域网地址要走浏览器的「本地网络访问」：fetch 带上 targetAddressSpace。
- * 取值还在核对，所以集中在这一个函数里（start 的时候放进 target 的 fetchInit）。
- * added 2026-12-22 by Claude Opus 5.5
+ * 从 https 页面连 http 的局域网地址要走浏览器的「本地网络访问」：fetch 带上 targetAddressSpace: "local"，
+ * 浏览器弹一次权限、并且不按混合内容拦（Chromium 142 起；WebKit 没有这个机制，照拦）。
+ * 目标是本机回环（127.x / localhost / ::1）时不带：回环的 http 本来就不算混合内容，带错了地址空间反而会被拒。
+ * added 2026-12-22 by Claude Opus 5.5 · edited by Claude Fable 5.2 同日（回环不带）
  * @param {string} pageProtocol location.protocol，如 "https:"
  * @param {string} whepUrl      整理好的 WHEP 端点
  * @returns {RequestInit}
  */
 export function fetchInitForTarget(pageProtocol, whepUrl) {
-  let targetProtocol;
-  try { targetProtocol = new URL(whepUrl).protocol; } catch { return {}; }
-  if (pageProtocol === "https:" && targetProtocol === "http:") return { targetAddressSpace: "local" };
-  return {};
+  let u;
+  try { u = new URL(whepUrl); } catch { return {}; }
+  if (pageProtocol !== "https:" || u.protocol !== "http:") return {};
+  const h = u.hostname.toLowerCase();
+  if (h === "localhost" || h === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(h)) return {};
+  return { targetAddressSpace: "local" };
 }
 
 function gatheringDone(pc, timeoutMs) {
