@@ -7,9 +7,18 @@
 把一台 Windows 电脑的画面（一个窗口，或整块显示器）用 WebRTC 发出来，RealHome 用 WHEP 只读接收。
 平时只有 MediaMTX 待命；有设备带着口令来看才启动 ffmpeg 采集和编码，没人看 10 秒后停。
 
+## Quest 上屏与已有主机更新
+
+> GPT-6（小版本、变体未知）· Codex · 2026-12-23。依据本轮委托与 [工单第 6 刀](../ai-docs/workorders/pc-stream.md)。
+
+- 已装的掌机解压 `RealHome-Quest-Update.zip` 后双击「更新已装主机.cmd」。只更新脚本，短暂停播。原脚本和含密钥的配置备份在安装目录下的 before-*，不要外发。启动失败还原并停止。保留自检结果、编码器、原二进制、自动启动和 Tailscale Serve。旧明文 LAN 会停用并换掉旧整屏口令，旧防火墙允许规则可用「撤销局域网放行」清理。本包不会恢复曾被旧版移除的系统规则。
+- 首选已有 tailnet HTTPS。头显要能访问主机的内网域名。收藏 `https://fangzhangmnm.github.io/realhome/dev/?screen=1`。首次用配对页的 HTTPS 地址、游戏口令和游戏窗口。可先用主机地址加 `/game/` 区分浏览器页面问题和网络问题，用户名 viewer。整屏口令仍可看游戏，游戏口令不能看整屏。没有输入、声音或远程唤醒。只按进程名选窗口，不鉴别二进制签名。
+- 无 VPN 的可选路线需要已有可信域名、证书和家庭专用网络。把证书链和私钥以 PEM 存为安装目录的 server.crt、server.key，保护私钥。在 config.json 里填 lanIp（家庭网卡 IPv4）和 lanName（解析到该地址且证书覆盖的域名），运行「允许局域网设备观看」。该模式独占端口，暂停 tailnet 和整屏。只监听所选 IPv4，启动时校验专用网络名称，放行规则限定本程序、专用网络、接口、本机地址、同子网及两个端口。保留阻止规则。切网前先撤销，不会实时追踪同名网络或地址复用。用「撤销局域网放行」恢复 tailnet。勿绕过证书警告。
+- 无真实设备的回归可在 Windows 用 `host/test-screen.ps1 -Kit <全新空配置包目录>`（测试源码用 UTF-8 读取）验脚本、两套配置与回环权限。另用 `PW=<playwright 绝对路径> CHROME=<Chromium 路径> node test/screen-browser.cjs` 验本地网页、两个合成 WebRTC 端点和模拟 XR 事件。两项均不读用户屏幕。
+
 ## 文件
 
-- `pack.sh`：打包。把 `kit/` 加上两个第三方程序拼成 `RealHome-PC-Screen/` 和一个 zip。
+- `pack.sh`：打包。把 `kit/` 加上两个第三方程序拼成 `RealHome-PC-Screen/` 和完整安装及脚本更新两个 zip。
   第三方程序不进仓，按脚本里钉死的 sha256 从 `~/jupyter/third-party/` 取（没有就下载）：
   MediaMTX v1.23.0（MIT）、FFmpeg 9.1 essentials（gyan.dev 构建，GPL v3）。
   用法：`host/pack.sh <输出目录> [--config <config.json>] [--no-zip]`。`--config` 可以预先放一份配置（口令、诊断发给哪台设备）。
@@ -48,5 +57,5 @@
 
 - 没有声音（ffmpeg 没有系统声音回环的输入；要做得另想办法，工单第 8 刀）。
 - 独占全屏的游戏，窗口采集可能是黑的；建议无边框窗口。
-- 局域网那条路是明文 HTTP，口令在局域网里明文传。
-- 主机的局域网地址变了，局域网那条路的地址要重填；tailnet 的名字不变。
+- 已停用旧的明文 LAN。没有内网 HTTPS 或可信局域网证书时，不给头显发口令。
+- 主机的局域网地址变了，需要更新 DNS 和绑定配置；tailnet 的名字不变。

@@ -1,7 +1,7 @@
 # RealHome PC 屏幕 · 托盘图标。created 2026-12-23 by Claude Fable 5.2
 # user 2026-12-23：「关键就是说我得知道它是开着的，比如说它会有个托盘图标」。
 #
-# 一眼看得出三种状态：灰 = 没在运行；金 = 待命（没人看，不采集）；绿 = 有设备正在看（正在采集）。
+# 一眼看得出三种状态：灰 = 没在运行；金 = 待命；绿 = 采集进程运行中。
 # 右键：显示配对信息、打开文件夹、启动 / 重新启动、停止并退出。双击 = 显示配对信息。
 # 登录时由「启动」文件夹里的快捷方式启动它；它顺带把待命的服务起起来（另起一个进程去做，不卡图标）。
 #   -NoStart   只显示图标，不去启动服务（安装脚本刚启动过时用）
@@ -45,7 +45,7 @@ $icons = @{
   standby  = New-StateIcon ([System.Drawing.Color]::FromArgb(214, 170, 70))
   watching = New-StateIcon ([System.Drawing.Color]::FromArgb(70, 190, 100))
 }
-$labels = @{ off = '没在运行'; standby = '待命（没人看，不采集）'; watching = '有设备正在看' }
+$labels = @{ off = '没在运行'; standby = '待命'; watching = '采集进程运行中（含停看后 10 秒）' }
 
 # 现在是哪种状态：看这一包自己的 mediamtx.exe 和 ffmpeg.exe 在不在（按完整路径认，不碰别的同名进程）。
 function Get-KitState {

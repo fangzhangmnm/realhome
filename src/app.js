@@ -76,6 +76,7 @@ const pauseOverlay = document.getElementById("pauseOverlay");
 const pauseGalleryButton = document.getElementById("pauseGalleryButton");
 // PC 屏幕（设置那一节、顶栏的钮、全屏看）——接线在 pcScreen.js
 const pcScreenEls = {
+  watchButton: document.getElementById("pcScreenWatch"),
   addressInput: document.getElementById("pcScreenAddress"),
   passInput: document.getElementById("pcScreenPass"),
   sourceSelect: document.getElementById("pcScreenSource"),
@@ -534,8 +535,10 @@ const worldLifecycle = createWorldLifecycle({
 
 // PC 屏幕：一个接收器 + 全屏看 + 房间里的屏幕（挂在 scene 下，换世界不受影响）。
 const pcScreen = createPcScreen({
-  scene, camera, playerRig, xr: renderer.xr, worldSession, hasWorld,
-  getSetting, setSetting, openDrawer, els: pcScreenEls,
+  scene, camera, playerRig, xr: renderer.xr, worldSession,
+  inRoom: () => hasWorld() && (renderer.xr.isPresenting ||
+    (flat.isLocked() && [overlay, pauseOverlay, enterPrompt].every(el => el.classList.contains("hidden")))),
+  getSetting, setSetting, openDrawer, closeDrawer, els: pcScreenEls,
 });
 // 无头测试用的只读快照（网址带 ?pcScreenDebug 才挂；不含地址和口令）。
 if (new URLSearchParams(location.search).has("pcScreenDebug")) window.__pcScreenDebug = () => pcScreen.debugState();

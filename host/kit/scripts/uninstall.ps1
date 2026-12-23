@@ -29,7 +29,7 @@ $rules = @(Get-NetFirewallRule -DisplayName "$($script:FirewallRulePrefix)*" -Er
 if ($rules.Count -gt 0) {
   Write-Host '去掉防火墙规则：会弹一次管理员确认。'
   $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-  try { Start-Process -FilePath $ps -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'lan.ps1')`" -Elevated -Off -Program `"$script:Mediamtx`"" -Verb RunAs -WindowStyle Hidden -Wait } catch { Write-Host '没有得到管理员确认：防火墙规则还在（名字以 RealHome PC Screen 开头，可以在「高级安全 Windows Defender 防火墙」里手动删）。' -ForegroundColor Yellow }
+  try { Start-Process -FilePath $ps -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'lan.ps1')`" -Elevated -Off" -Verb RunAs -WindowStyle Hidden -Wait } catch { Write-Host '没有得到管理员确认：防火墙规则还在（名字以 RealHome PC Screen 开头，可以在「高级安全 Windows Defender 防火墙」里手动删）。' -ForegroundColor Yellow }
 }
 
 # 删安装文件夹：脚本不能删自己所在的文件夹，交给一个稍后执行的命令。只删这一个文件夹。

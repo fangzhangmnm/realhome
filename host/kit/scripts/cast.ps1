@@ -22,17 +22,12 @@ try {
     $src = "ddagrab=output_idx=$([int]$cfg.screenOutput):framerate=${fps}:draw_mouse=1"
     Write-Log "整屏：显示器 $($cfg.screenOutput)，编码方案 $($plan.name)"
   } else {
-    $w = [RealHomeScreen.Windows]::Pick([string[]]@($cfg.games), [bool]$cfg.autoFullscreen)
-    if (-not $w) { Write-Log '没有可抓的窗口（名单里的程序都没开，也没有占满屏幕的前台窗口）'; exit 3 }
-    if ($cfg.windowCaptureOk -eq $false) {
-      # 这台机器上窗口采集自检没过：窗口占满整块屏幕时改抓那块屏幕，否则放弃。
-      if (-not $w.CoversMonitor) { Write-Log "窗口采集不可用，而 $($w.Exe) 没有占满屏幕"; exit 3 }
-      $src = "ddagrab=output_idx=$([int]$cfg.screenOutput):framerate=${fps}:draw_mouse=1"
-      Write-Log "游戏窗口（改抓整屏）：$($w.Exe)，编码方案 $($plan.name)"
-    } else {
-      $src = "gfxcapture=hwnd=$($w.Hwnd):max_framerate=${fps}:capture_cursor=1"
-      Write-Log "游戏窗口：$($w.Exe) $($w.Width)x$($w.Height)，编码方案 $($plan.name)"
-    }
+    if ($cfg.windowCaptureOk -ne $true) { Write-Log '窗口采集自检没通过，游戏窗口不可用'; exit 3 }
+    # 已安装的旧配置可能还写着 autoFullscreen，旧 helper.dll 仍有第二个参数。
+    $w = [RealHomeScreen.Windows]::Pick([string[]]@($cfg.games), $false)
+    if (-not $w) { Write-Log '没找到名单内的游戏窗口'; exit 3 }
+    $src = "gfxcapture=hwnd=$($w.Hwnd):max_framerate=${fps}:capture_cursor=1"
+    Write-Log "游戏窗口：$($w.Exe) $($w.Width)x$($w.Height)，编码方案 $($plan.name)"
   }
 
   $url = "rtsp://publisher:$($cfg.publishSecret)@127.0.0.1:$([int]$cfg.rtspPort)/$Source"
@@ -46,10 +41,15 @@ try {
   $psi.RedirectStandardError = $true
   $p = [System.Diagnostics.Process]::Start($psi)
   # 这个脚本被结束时（MediaMTX 停采集就是直接结束它），ffmpeg 跟着结束。
-  if (-not [RealHomeScreen.Job]::Attach($p)) { Write-Log '警告：没能把 ffmpeg 放进作业，停采集时它可能留下来' }
+  try {
+    if (-not [RealHomeScreen.Job]::Attach($p)) { throw '不能保证停看后结束进程，已中止采集' }
+  } catch {
+    if (-not $p.HasExited) { $p.Kill() }
+    throw
+  }
   $n = 0
   while (($line = $p.StandardError.ReadLine()) -ne $null) {
-    if ($n -lt 400) { Write-Log "ffmpeg: $line"; $n++ }
+    if ($n -lt 400) { Write-Log ("ffmpeg: " + $line.Replace([string]$cfg.publishSecret, '***')); $n++ }
   }
   $p.WaitForExit()
   Write-Log "ffmpeg 结束，退出码 $($p.ExitCode)"

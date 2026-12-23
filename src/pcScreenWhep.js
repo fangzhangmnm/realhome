@@ -46,12 +46,14 @@ export function whepUrlFromAddress(input, defaultPath = DEFAULT_PATH) {
   if (!s) return null;
   const hadScheme = /^https?:\/\//i.test(s);
   if (!hadScheme && s.includes("://")) return null;      // 别的协议不认
-  if (!hadScheme) s = "http://" + s;
+  // 头显少打协议和端口。Tailscale Serve 的默认配对端口是 8443。
+  const tail = !hadScheme && /^[a-z0-9.-]+\.ts\.net(?::[0-9]+)?(?:\/|$)/i.test(s);
+  if (!hadScheme) s = (tail ? "https://" : "http://") + s;
   let u;
   try { u = new URL(s); } catch { return null; }
   if (u.protocol !== "http:" && u.protocol !== "https:") return null;
   if (!u.hostname) return null;
-  if (!hadScheme && !u.port) u.port = String(DEFAULT_PORT);
+  if (!hadScheme && !u.port) u.port = String(tail ? 8443 : DEFAULT_PORT);
   let path = u.pathname.replace(/\/+$/, "");
   if (!path) path = "/" + (/^[A-Za-z0-9_-]+$/.test(defaultPath) ? defaultPath : DEFAULT_PATH);
   if (!/\/whep$/.test(path)) path += "/whep";
@@ -79,6 +81,24 @@ export function fetchInitForTarget(pageProtocol, whepUrl) {
   const h = u.hostname.toLowerCase();
   if (h === "localhost" || h === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(h)) return {};
   return { targetAddressSpace: "local" };
+}
+
+// 有口令的请求只走 HTTPS，保留本机回环自测。LNA 授权不提供传输保护。
+export function protectedEndpoint(url) {
+  const u = new URL(url);
+  return u.protocol === "https:" || (u.protocol === "http:" &&
+    (u.hostname === "localhost" || u.hostname === "[::1]" || /^127\./.test(u.hostname) && /^\d+(\.\d+){3}$/.test(u.hostname)));
+}
+
+// 只允许释放同一个主机上刚创建的 WHEP 会话。
+export function sessionUrl(url, location) {
+  if (!location) return null;
+  try {
+    const base = new URL(url), next = new URL(location, base);
+    if (next.origin !== base.origin || next.username || next.password ||
+        !next.pathname.startsWith(base.pathname + "/")) return null;
+    return next.href;
+  } catch { return null; }
 }
 
 function gatheringDone(pc, timeoutMs) {
@@ -118,6 +138,8 @@ function gatheringDone(pc, timeoutMs) {
  * @returns {Promise<WhepConnection>}
  */
 export async function whepConnect({ url, user = "", pass = "", audio = false, jitterBufferTargetMs = 0, signal, fetchInit = {} }) {
+  if (pass && !protectedEndpoint(url)) throw new WhepError("unreachable", "HTTPS required");
+  const options = { ...fetchInit, redirect: "error", credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" };
   const pc = new RTCPeerConnection({ iceServers: [] });
   const stream = new MediaStream();
   let resourceUrl = null;
@@ -140,7 +162,7 @@ export async function whepConnect({ url, user = "", pass = "", audio = false, ji
     closed = true;
     try { pc.close(); } catch { /* 已经关了 */ }
     if (resourceUrl) {
-      try { await fetch(resourceUrl, { method: "DELETE", headers, keepalive: true, ...fetchInit }); } catch { /* 主机会自己超时回收 */ }
+      try { await fetch(resourceUrl, { ...options, method: "DELETE", headers, keepalive: true }); } catch { /* 主机会自己超时回收 */ }
     }
   }
 
@@ -164,7 +186,7 @@ export async function whepConnect({ url, user = "", pass = "", audio = false, ji
     await gatheringDone(pc, 1000);
     let res;
     try {
-      res = await fetch(url, { method: "POST", headers, body: pc.localDescription.sdp, signal, ...fetchInit });
+      res = await fetch(url, { ...options, method: "POST", headers, body: pc.localDescription.sdp, signal });
     } catch (e) {
       if (signal?.aborted) throw new WhepError("aborted", "aborted");
       throw new WhepError("unreachable", String(e?.message || e));
@@ -179,8 +201,7 @@ export async function whepConnect({ url, user = "", pass = "", audio = false, ji
       if (res.status === 400 && /timed out|no stream/i.test(body)) throw new WhepError("no-stream", "HTTP 400", 400);
       throw new WhepError("bad-response", "HTTP " + res.status, res.status);
     }
-    const loc = res.headers.get("Location");
-    if (loc) resourceUrl = new URL(loc, url).toString();
+    resourceUrl = sessionUrl(url, res.headers.get("Location"));
     const sdp = await res.text();
     if (signal?.aborted) throw new WhepError("aborted", "aborted");
     await pc.setRemoteDescription({ type: "answer", sdp });

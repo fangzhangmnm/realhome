@@ -119,6 +119,13 @@ export function createPcScreenPanel({ scene }) {
     setStream(stream) {
       if (video.srcObject === stream) return;
       video.srcObject = stream;
+      // XR 暂停时未必还有下一帧可渲染，断开即撤下上一张纹理。
+      if (!stream && showingVideo) {
+        showingVideo = false;
+        screen.material = textMat;
+        vw = 0; vh = 0;
+        layout();
+      }
       lastTime = -1;
       if (stream) {
         const p = video.play();

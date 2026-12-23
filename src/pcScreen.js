@@ -35,18 +35,20 @@ const _q = new THREE.Quaternion();
  * @param {THREE.Object3D} o.playerRig        玩家脚底（地面高取它的 y）
  * @param {any} o.xr                          renderer.xr
  * @param {{id: any, source: any, remoteId: any}} o.worldSession
- * @param {() => boolean} o.hasWorld
+ * @param {() => boolean} o.inRoom
  * @param {(k: string, fallback?: any) => Promise<any>} o.getSetting
  * @param {(k: string, v: any) => Promise<void>} o.setSetting
  * @param {() => void} o.openDrawer
+ * @param {() => void} o.closeDrawer
  * @param {Object} o.els                      DOM（app.js 取好传进来）
  */
-export function createPcScreen({ scene, camera, playerRig, xr, worldSession, hasWorld, getSetting, setSetting, openDrawer, els }) {
+export function createPcScreen({ scene, camera, playerRig, xr, worldSession, inRoom, getSetting, setSetting, openDrawer, closeDrawer, els }) {
   let settings = normalizeSettings(null);
   let places = {};             // 世界键 → 位置。原样存回去，读的时候才检查（readPlace）
   let loaded = false;          // 设置读回来之前不摆放、不连
   let placedKey = null;        // 已经摆过的世界（换了世界才重新摆）
   let xrSession = null;
+  let leaving = false;
   let running = false;         // 接收器现在是不是开着（有地方在显示画面才开）
 
   const receiver = createScreenReceiver({ connect: whepConnect, onChange: refresh });
@@ -59,10 +61,11 @@ export function createPcScreen({ scene, camera, playerRig, xr, worldSession, has
 
   // ── 状态字和流的去向 ───────────────────────────────────────────────
   function currentUrl() { return urlFromSettings(settings); }
-  function panelShown() { return settings.enabled && hasWorld(); }
+  function panelShown() { return settings.enabled && !view.isOpen() && inRoom(); }
   // 现在有没有地方在显示画面：全屏看开着，或者在世界里（房间里的屏幕）。
   function hasConsumer() { return view.isOpen() || panelShown(); }
   function refresh() {
+    els.watchButton.disabled = !loaded || !targetFromSettings(settings, location.protocol);
     const state = receiver.getState();
     const text = statusText(state, {
       enabled: settings.enabled, url: currentUrl(), pageProtocol: location.protocol,
@@ -76,7 +79,9 @@ export function createPcScreen({ scene, camera, playerRig, xr, worldSession, has
   // 按需连接：有地方在显示画面、设置也齐了才开接收器；没有就停（主机那边 10 秒后停采集）。
   function syncReceiver() {
     if (!loaded) return;
-    const t = hasConsumer() ? targetFromSettings(settings, location.protocol) : null;
+    const wanted = hasConsumer();
+    if (wanted === running) return;
+    const t = wanted ? targetFromSettings(settings, location.protocol) : null;
     if (t && !running) { running = true; receiver.start(t); refresh(); }
     else if (!t && running) { running = false; receiver.stop(); refresh(); }
   }
@@ -116,21 +121,25 @@ export function createPcScreen({ scene, camera, playerRig, xr, worldSession, has
   }
 
   // ── 页面 / 头显看不见时断开 ────────────────────────────────────────
-  // 页面隐藏只在不在 XR 里时算数（XR 会话里以会话自己的 visibilityState 为准）；
-  // XR 会话 hidden → 断开，visible / visible-blurred → 接着连。会话结束后回到看页面的。
+  // VR 以会话为准，系统菜单遮挡也停。先更新去向再恢复，退出 XR 时不能闪连已隐藏的世界。
   function syncSuspend() {
-    const xrHidden = !!xrSession && xrSession.visibilityState === "hidden";
-    const pageHidden = !xrSession && document.visibilityState === "hidden";
-    if (xrHidden || pageHidden) receiver.suspend(); else receiver.resume();
+    const hidden = leaving || (xrSession ? xrSession.visibilityState !== "visible" : document.hidden);
+    if (hidden) receiver.suspend();
+    route();
+    if (!hidden) receiver.resume();
   }
   document.addEventListener("visibilitychange", syncSuspend);
+  document.addEventListener("pointerlockchange", syncSuspend);
+  window.addEventListener("pagehide", () => { leaving = true; syncSuspend(); });
+  window.addEventListener("pageshow", () => { leaving = false; syncSuspend(); });
   xr.addEventListener("sessionstart", () => {
     xrSession = xr.getSession();
     xrSession?.addEventListener("visibilitychange", syncSuspend);
-    view.close();                        // 头显里看不见网页，全屏看开着只会把输入吃掉
+    view.close();
     syncSuspend();
   });
   xr.addEventListener("sessionend", () => {
+    xrSession?.removeEventListener("visibilitychange", syncSuspend);
     xrSession = null;
     syncSuspend();
   });
@@ -144,7 +153,10 @@ export function createPcScreen({ scene, camera, playerRig, xr, worldSession, has
   setInputsDisabled(true);
   addressInput.addEventListener("change", () => {
     if (!loaded) return;
+    // 修改配对主机时不把旧口令自动发到新地址。
+    const before = currentUrl();
     settings = { ...settings, address: addressInput.value };
+    if (before && before !== currentUrl()) settings.pass = passInput.value = "";
     saveSettings();
     applyTarget();
   });
@@ -174,6 +186,7 @@ export function createPcScreen({ scene, camera, playerRig, xr, worldSession, has
     showWidth(w);
   });
   widthInput.addEventListener("change", () => { if (loaded) saveSettings(); });
+  els.watchButton.addEventListener("click", () => { closeDrawer(); view.open(); });
   topButton.addEventListener("click", (e) => { e.stopPropagation(); view.open(); });
   refresh();                              // 设置读回来之前先显示「没开」
 
@@ -193,13 +206,16 @@ export function createPcScreen({ scene, camera, playerRig, xr, worldSession, has
       widthInput.value = String(settings.width);
       showWidth(settings.width);
       panel.setWidth(settings.width);
+      syncSuspend();                      // 页面是在后台打开的：先记成暂停，回到前台才连
       loaded = true;
       setInputsDisabled(false);
-      syncSuspend();                      // 页面是在后台打开的：先记成暂停，回到前台才连
       applyTarget();
       if (new URLSearchParams(location.search).get("screen") === "1") {
         if (targetFromSettings(settings, location.protocol)) view.open();
-        else openDrawer();
+        else {
+          openDrawer();
+          addressInput.closest("section")?.scrollIntoView({ block: "nearest" });
+        }
       }
     },
 

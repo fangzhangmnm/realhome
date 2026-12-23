@@ -14,12 +14,12 @@ describe("pc screen settings", () => {
     const s = normalizeSettings(null);
     eq(s.enabled, false); eq(s.address, ""); eq(s.pass, ""); eq(s.width, WIDTH_DEFAULT); eq(s.source, "game");
   });
-  it("画面来源：只认 game / screen；地址里没写路径时用它，写了以地址为准", () => {
+  it("画面来源：只认 game / screen；地址里没写路径时用它，写错播放页路径也以选择框为准", () => {
     eq(normalizeSettings({ source: "screen" }).source, "screen");
     eq(normalizeSettings({ source: "../etc" }).source, "game");
     eq(urlFromSettings({ address: "192.168.1.20", source: "screen" }), "http://192.168.1.20:8889/screen/whep");
     eq(urlFromSettings({ address: "https://h.example.ts.net:8443", source: "screen" }), "https://h.example.ts.net:8443/screen/whep");
-    eq(urlFromSettings({ address: "192.168.1.20/game", source: "screen" }), "http://192.168.1.20:8889/game/whep");
+    eq(urlFromSettings({ address: "192.168.1.20/game", source: "screen" }), "http://192.168.1.20:8889/screen/whep");
     eq(urlFromSettings({ address: "", source: "game" }), null);
   });
   it("存着的值原样读回；宽度夹到范围里，不是数就用默认", () => {
@@ -28,13 +28,18 @@ describe("pc screen settings", () => {
     eq(clampWidth(0.1), WIDTH_MIN); eq(clampWidth(99), WIDTH_MAX); eq(clampWidth("x"), WIDTH_DEFAULT);
     eq(normalizeSettings({ enabled: "yes" }).enabled, false, "只有 true 才算开");
   });
-  it("目标：开着且地址整理得出来才有；用户名固定 viewer；https 页面连 http 带本地网络访问", () => {
+  it("头显只需键入 tailnet 域名，粘贴整屏地址也服从游戏窗口选择", () => {
+    eq(urlFromSettings({address: "pc.home.ts.net/screen/", source: "game"}), "https://pc.home.ts.net:8443/game/whep");
+    eq(urlFromSettings({address: "pc.home.ts.net:8444", source: "game"}), "https://pc.home.ts.net:8444/game/whep");
+  });
+  it("带口令的请求要 HTTPS 或回环，无口令合成测试可使用 LNA", () => {
     eq(targetFromSettings({ enabled: false, address: "192.168.1.20", pass: "1", width: 1.6 }, "http:"), null);
     eq(targetFromSettings({ enabled: true, address: "ftp://x", pass: "1", width: 1.6 }, "http:"), null);
-    const t = targetFromSettings({ enabled: true, address: "192.168.1.20", pass: "42", width: 1.6 }, "http:");
-    eq(t.url, "http://192.168.1.20:8889/game/whep"); eq(t.user, SCREEN_USER); eq(t.pass, "42");
+    eq(targetFromSettings({enabled:true, address:"192.168.1.20", pass:"42"}, "https:"), null);
+    const t = targetFromSettings({ enabled: true, address: "127.0.0.1", pass: "42", width: 1.6 }, "http:");
+    eq(t.url, "http://127.0.0.1:8889/game/whep"); eq(t.user, SCREEN_USER); eq(t.pass, "42");
     eq(JSON.stringify(t.fetchInit), "{}");
-    const ts = targetFromSettings({ enabled: true, address: "192.168.1.20", pass: "42", width: 1.6 }, "https:");
+    const ts = targetFromSettings({ enabled: true, address: "192.168.1.20", pass: "", width: 1.6 }, "https:");
     eq(ts.fetchInit.targetAddressSpace, "local");
   });
 });
@@ -55,7 +60,7 @@ describe("pc screen world key", () => {
 });
 
 describe("pc screen status text", () => {
-  const ctx = { enabled: true, url: "http://192.168.1.20:8889/game/whep", pageProtocol: "http:" };
+  const ctx = { enabled: true, url: "https://pc.example/game/whep", pageProtocol: "http:" };
   const st = (status, reason = null, extra = {}) => ({ status, reason, width: 0, height: 0, ...extra });
   it("每个状态一句话", () => {
     eq(statusText(st("off"), { ...ctx, enabled: false }), "没开");
@@ -79,7 +84,7 @@ describe("pc screen status text", () => {
     eq(statusText(st("off"), { ...ctx, enabled: false, idle: true }), "没开");
   });
   it("https 页面连 http 地址连不上：多一句说明；https 地址不加", () => {
-    eq(statusText(st("waiting", "unreachable"), { ...ctx, pageProtocol: "https:" }),
+    eq(statusText(st("waiting", "unreachable"), { ...ctx, pageProtocol: "https:", url: "http://192.168.1.20/game/whep" }),
       "连不上电脑（这个页面是 https、地址是 http：浏览器问「本地网络」时要点允许；iPad、iPhone 上要换成 https 的地址）");
     eq(statusText(st("waiting", "unreachable"), { ...ctx, pageProtocol: "https:", url: "https://h.ts.net/game/whep" }), "连不上电脑");
   });

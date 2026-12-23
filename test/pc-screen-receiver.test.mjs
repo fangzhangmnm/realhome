@@ -4,7 +4,7 @@
 // 作废的那一轮回来只做清理、不改状态；任何时候最多一路连接。
 import { describe, it, eq, assert } from "./runner.mjs";
 import { createScreenReceiver, RETRY_DELAYS_MS, POLL_MS, QUIET_MS, DISCONNECT_GRACE_MS } from "../src/pcScreenReceiver.js";
-import { whepUrlFromAddress, fetchInitForTarget } from "../src/pcScreenWhep.js";
+import { whepUrlFromAddress, fetchInitForTarget, sessionUrl, protectedEndpoint } from "../src/pcScreenWhep.js";
 
 // --- 假的时钟和定时器 ---
 function makeClock() {
@@ -338,5 +338,15 @@ describe("pc screen address", () => {
     eq(whepUrlFromAddress(""), null);
     eq(whepUrlFromAddress("ftp://x"), null);
     eq(whepUrlFromAddress("http://"), null);
+  });
+});
+
+describe("WHEP credentials", () => {
+  it("媒体端点以外不带口令发 DELETE", () => {
+    const url = "https://host.test/game/whep";
+    eq(sessionUrl(url, "/game/whep/42"), url + "/42");
+    for (const path of ["//other.test/game/whep/42", "http://host.test/game/whep/42", "/screen/whep/42", "../game", null]) eq(sessionUrl(url, path), null);
+    eq(protectedEndpoint("http://127.test/game/whep"), false);
+    eq(protectedEndpoint("http://[::1]/game/whep"), true);
   });
 });

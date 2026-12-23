@@ -16,7 +16,7 @@ if ($running.Count -gt 0) {
 
 # 只走 tailnet 的模式要先等 Tailscale 连上（刚登录时它可能还没起来）。最多等两分钟。
 $ts = Get-TailscaleInfo
-if (-not $ts -and -not $NoWait) {
+if (-not $cfg.lanTls -and -not $ts -and -not $NoWait) {
   $deadline = (Get-Date).AddSeconds(120)
   while (-not $ts -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 3; $ts = Get-TailscaleInfo }
 }

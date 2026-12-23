@@ -3,7 +3,7 @@
 // 不碰 DOM 和 three，Node 里直接测（test/pc-screen-model.test.mjs）。设置、全屏看、房间里的屏幕
 // 三处显示的状态字都从 statusText() 来，只有这一份映射。
 
-import { whepUrlFromAddress, fetchInitForTarget } from "./pcScreenWhep.js";
+import { whepUrlFromAddress, fetchInitForTarget, protectedEndpoint } from "./pcScreenWhep.js";
 
 // ── 设置（存在本机 worldStore 的 settings 里，不同步） ──────────────────────
 export const SETTINGS_KEY = "pcScreen";        // { enabled, address, pass, source, width }
@@ -29,7 +29,7 @@ export function clampWidth(w) {
  * @property {boolean} enabled
  * @property {string} address   用户填的地址原文（整理成网址的是 whepUrlFromAddress）
  * @property {string} pass
- * @property {'game'|'screen'} source  画面来源（地址里自己写了路径的话以地址为准）
+ * @property {'game'|'screen'} source  画面来源（主机包的 game / screen 以选择框为准）
  * @property {number} width     米
  */
 /** @param {unknown} raw getSetting 读回来的值（可能是 null） @returns {PcScreenSettings} */
@@ -52,13 +52,18 @@ export function normalizeSettings(raw) {
 export function targetFromSettings(s, pageProtocol) {
   if (!s.enabled) return null;
   const url = urlFromSettings(s);
-  if (!url) return null;
+  if (!url || (s.pass && !protectedEndpoint(url))) return null;
   return { url, user: SCREEN_USER, pass: s.pass, fetchInit: fetchInitForTarget(pageProtocol, url) };
 }
 
 /** 设置里的地址 + 来源 → WHEP 网址；地址认不出来时为 null。 @param {PcScreenSettings} s */
 export function urlFromSettings(s) {
-  return whepUrlFromAddress(s.address, s.source);
+  const url = whepUrlFromAddress(s.address, s.source);
+  if (!url) return null;
+  const u = new URL(url);
+  // 复制了主机自带播放页时也不能让 /screen/ 覆盖「游戏窗口」。
+  if (/^\/(game|screen)\/whep$/.test(u.pathname)) u.pathname = "/" + (s.source === "screen" ? "screen" : "game") + "/whep";
+  return u.href;
 }
 
 // ── 世界键：每个世界记一个屏幕的位置 ───────────────────────────────────
@@ -94,6 +99,7 @@ const MIXED_NOTE = "（这个页面是 https、地址是 http：浏览器问「�
  */
 export function statusText(state, { enabled, url, pageProtocol, idle = false }) {
   if (enabled && !url) return "地址认不出来";
+  if (enabled && idle && !protectedEndpoint(url)) return "请填配对页的 HTTPS 地址，普通 HTTP 不发送口令";
   if (enabled && idle) return "待命（打开全屏看或进入世界时才连）";
   switch (state?.status) {
     case "connecting": return state.quiet && state.stream ? "已连上，等画面动起来" : "正在连…";

@@ -475,6 +475,7 @@ button {
   color: rgba(232, 214, 168, 0.78);
 }
 .setting-field input[type="text"],
+.setting-field input[type="password"],
 .setting-field select {
   width: 100%;
   padding: 8px 10px;
@@ -486,12 +487,16 @@ button {
   font-size: 16px;
 }
 .setting-field input[type="text"]:focus,
+.setting-field input[type="password"]:focus,
 .setting-field select:focus { outline: none; border-color: rgba(232, 214, 168, 0.45); }
 .setting-field select option { background: #14161a; color: #e8d6a8; }
 .setting-field select:disabled { opacity: 0.5; }
 .setting-field input[type="range"] { width: 100%; accent-color: #e8d6a8; }
 .setting-field input:disabled { opacity: 0.5; }
 .setting-field-head { display: flex; justify-content: space-between; }
+.setting-hint a { color: #e8d6a8; }
+#pcScreenWatch { margin-top: 12px; width: 100%; height: 42px; }
+#pcScreenWatch:disabled { opacity: 0.45; cursor: default; }
 .pc-screen-status {
   margin: 10px 0 14px;
   font-size: 13px;

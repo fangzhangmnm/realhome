@@ -39,20 +39,24 @@ function New-RandomToken([int]$n) {
 function Get-KitDefaults {
   return [ordered]@{
     pin            = ''          # 观看口令（6 位数字）；安装时生成
+    gamePin        = ''          # 仅 game，给头显等观看设备
     publishSecret  = ''          # 本机 ffmpeg 往 MediaMTX 发布用的口令；安装时生成，不给人看
     httpPort       = 8889        # MediaMTX 的 HTTP（握手）端口
     udpPort        = 8189        # 画面走的 UDP 端口
     rtspPort       = 8554        # 只在本机回环上，给 ffmpeg 发布用
     httpsPort      = 8443        # Tailscale 内网 HTTPS 转发用的端口
-    lan            = $false      # 是否允许局域网里的设备直接连（要先跑「允许局域网设备观看」）
+    lan            = $false      # 旧版明文 LAN 开关，保留供迁移判断，不再启用
+    lanTls         = $false      # 备用，独占游戏 HTTPS。需要本机已有受信证书
+    lanIp          = ''
+    lanName        = ''
+    lanNetwork     = ''
     maxHeight      = 1080        # 画面超过这么高才缩小
     fps            = 60
     bitrateKbps    = 15000
     screenOutput   = 0           # 「整个屏幕」抓第几块显示器
-    games          = @('MonsterHunterWorld.exe')   # 「游戏窗口」优先抓这些程序的窗口
-    autoFullscreen = $true       # 名单里的都没开时，抓当前占满整块屏幕的前台窗口
+    games          = @('MonsterHunterWorld.exe')   # 「游戏窗口」只抓这些程序的窗口
     encoder        = ''          # 安装时自检选出来的编码方案名
-    windowCaptureOk = $true      # 这台机器上「只抓一个窗口」能不能用（安装时自检）
+    windowCaptureOk = $false      # 这台机器上「只抓一个窗口」能不能用（安装时自检）
     tailnetHttps   = $false      # Tailscale 的内网 HTTPS 转发配好没有（安装时写）
   }
 }
@@ -99,17 +103,29 @@ function Get-TailscaleInfo {
   } catch { return $null }
 }
 
-# 局域网地址：有网关的那几块网卡的 IPv4，去掉 Tailscale 和虚拟网卡。
-function Get-LanAddresses {
-  $out = @()
-  try {
-    $cfgs = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -ne $null -and $_.NetAdapter.Status -eq 'Up' }
-    foreach ($c in $cfgs) {
-      if ($c.InterfaceAlias -like 'Tailscale*' -or $c.InterfaceAlias -like 'vEthernet*') { continue }
-      foreach ($a in $c.IPv4Address) { if ($a.IPAddress -notlike '169.254.*') { $out += $a.IPAddress } }
-    }
-  } catch { }
-  return $out
+# 使用过旧版明文 LAN 的主机换掉原口令。其余主机的整屏凭据保留。
+function Initialize-ViewerPins($cfg) {
+  if ($cfg.lan -or -not $cfg.pin) { $cfg.pin = New-RandomDigits 8 }
+  $cfg.lan = $false
+  if (-not $cfg.gamePin -or $cfg.gamePin -eq $cfg.pin) {
+    do { $cfg.gamePin = New-RandomDigits 10 } while ($cfg.gamePin -eq $cfg.pin)
+  }
+}
+
+# 只允许选定的专用网络、地址和接口。证书由设备信任链验证，不自动安装根证书。
+function Get-PrivateLan($cfg) {
+  $ip = [ipaddress]$cfg.lanIp
+  if ($ip.ToString() -ne $cfg.lanIp -or $cfg.lanIp -notmatch '^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)') { throw 'lanIp 需要这台电脑的家庭局域网 IPv4 地址' }
+  if ([Uri]::CheckHostName([string]$cfg.lanName) -ne 'Dns') { throw 'lanName 需要与证书相符的局域网域名' }
+  foreach ($f in 'server.crt','server.key') {
+    if (-not (Test-Path -LiteralPath (Join-Path $script:KitRoot $f) -PathType Leaf)) { throw "缺少 $f" }
+  }
+  $a = @(Get-NetIPAddress -IPAddress $cfg.lanIp -AddressFamily IPv4 -AddressState Preferred)
+  if ($a.Count -ne 1) { throw '找不到指定网卡' }
+  $net = Get-NetConnectionProfile -InterfaceIndex $a[0].InterfaceIndex
+  if ($net.NetworkCategory -ne 'Private' -or ($cfg.lanNetwork -and $net.Name -ne $cfg.lanNetwork)) { throw '不在指定的家庭专用网络上' }
+  if (-not ([Net.Dns]::GetHostAddresses($cfg.lanName) -contains $ip)) { throw '域名没有指向指定的局域网地址' }
+  return $net
 }
 
 # --- 编码方案 ---
@@ -208,20 +224,15 @@ function Invoke-Hidden([string]$file, [string]$arguments, [int]$timeoutSec) {
 }
 
 # --- MediaMTX 配置 ---
-# 两种模式：
-#   只走 tailnet（默认，不要管理员）：HTTP 只听本机回环，由 Tailscale 的内网 HTTPS 转发进来；
-#     画面的 UDP 只绑在 Tailscale 地址上（Tailscale 自带的防火墙规则已放行这个地址的入站）。
-#   加上局域网（lan = true，要先加防火墙规则）：HTTP 和 UDP 听所有网卡。
-# 权限：
-#   发布 = 只有本机、且要 publishSecret（防止经 HTTPS 转发进来的设备冒充本机往里推画面）。
-#   看「游戏窗口」(game) = 口令对就行。
-#   看「整个屏幕」(screen) = 口令对，而且来源必须是本机回环（= 经 Tailscale 转发进来的）或 Tailscale 地址段；
-#     局域网里直接连过来的设备看不了整屏。
+# 正常通过 tailnet 看。可选的局域网模式独占监听，只开放游戏路径。
 function Write-MediamtxConfig($cfg, $ts) {
-  $lan = [bool]$cfg.lan
-  if ($lan) {
-    $httpAddr = ":$($cfg.httpPort)"; $udpAddr = ":$($cfg.udpPort)"
-    $ipsFromIf = 'true'; $extraHosts = '[]'
+  if (-not $cfg.publishSecret -or -not $cfg.pin -or -not $cfg.gamePin -or $cfg.pin -eq $cfg.gamePin) { throw '请先完成主机配对配置' }
+  $tls = 'false'
+  if ($cfg.lanTls) {
+    [void](Get-PrivateLan $cfg)
+    $httpAddr = "$($cfg.lanIp):$($cfg.httpPort)"; $udpAddr = "$($cfg.lanIp):$($cfg.udpPort)"
+    $ipsFromIf = 'false'; $extraHosts = "[`"$($cfg.lanIp)`"]"
+    $tls = 'true'
   } elseif ($ts) {
     # HTTPS 转发没配成的话，HTTP 直接绑在 Tailscale 地址上（tailnet 里的设备仍能用 http 打开自带的播放页）。
     if ($cfg.tailnetHttps) { $httpAddr = "127.0.0.1:$($cfg.httpPort)" } else { $httpAddr = "$($ts.ip4):$($cfg.httpPort)" }
@@ -259,7 +270,9 @@ playback: false
 
 webrtc: true
 webrtcAddress: '$httpAddr'
-webrtcEncryption: false
+webrtcEncryption: $tls
+webrtcServerKey: server.key
+webrtcServerCert: server.crt
 webrtcAllowOrigins: ["https://fangzhangmnm.github.io", "https://*.weebpaint.com"]
 webrtcLocalUDPAddress: '$udpAddr'
 webrtcLocalTCPAddress: ''
@@ -275,17 +288,27 @@ authInternalUsers:
     permissions:
       - action: publish
   - user: viewer
-    pass: '$($cfg.pin)'
+    pass: '$($cfg.gamePin)'
     ips: []
     permissions:
       - action: read
         path: game
+"@
+  if (-not $cfg.lanTls) {
+    $yml += @"
+
   - user: viewer
     pass: '$($cfg.pin)'
     ips: ["127.0.0.1", "::1", "100.64.0.0/10", "fd7a:115c:a1e0::/48"]
     permissions:
       - action: read
         path: screen
+      - action: read
+        path: game
+"@
+  }
+  $yml += @"
+
 
 pathDefaults:
   record: false
@@ -297,12 +320,17 @@ paths:
     runOnDemandRestart: false
     runOnDemandStartTimeout: 8s
     runOnDemandCloseAfter: 10s
+"@
+  if (-not $cfg.lanTls) {
+    $yml += @"
+
   screen:
     runOnDemand: '$cmdScreen'
     runOnDemandRestart: false
     runOnDemandStartTimeout: 8s
     runOnDemandCloseAfter: 10s
 "@
+  }
   [System.IO.File]::WriteAllText($script:YmlPath, $yml, (New-Object System.Text.UTF8Encoding($false)))
 }
 
@@ -364,7 +392,8 @@ function Start-KitMediamtx {
 
 # MediaMTX 的 HTTP 在本机上该用哪个地址去探（和 Write-MediamtxConfig 里绑的地址对应）。
 function Get-KitLocalHttpHost($cfg, $ts) {
-  if (-not $cfg.lan -and $ts -and -not $cfg.tailnetHttps) { return $ts.ip4 }
+  if ($cfg.lanTls) { return $cfg.lanIp }
+  if ($ts -and -not $cfg.tailnetHttps) { return $ts.ip4 }
   return '127.0.0.1'
 }
 # 探一下本机的 MediaMTX 起来没有：端口连得上就算（自带的播放页要口令，会回 401，所以不看状态码）。
@@ -429,9 +458,9 @@ function Test-WindowCapture($cfg, $plan, [double]$Opacity = 1.0) {
     if (-not $p.HasExited) { try { $p.Kill() } catch { }; return @{ ok = $false; detail = 'timeout (no frames captured)' } }
     return @{ ok = ($p.ExitCode -eq 0); detail = "exit code $($p.ExitCode) after $([int]$sw.Elapsed.TotalMilliseconds) ms" }
   } catch {
-    # 自检本身出错不等于窗口采集不能用：按能用算，记下原因。
+    # 自检出错时保守关闭游戏窗口。
     if ($p -and -not $p.HasExited) { try { $p.Kill() } catch { } }
-    return @{ ok = $true; detail = "self-test error, assuming usable: $($_.Exception.Message)" }
+    return @{ ok = $false; detail = "self-test error: $($_.Exception.Message)" }
   } finally {
     if ($form) { try { $form.Close(); $form.Dispose() } catch { } }
   }
@@ -512,8 +541,7 @@ namespace RealHomeScreen {
       return list;
     }
 
-    // 选要抓的窗口：名单里的程序优先（前台的那个优先）；否则（allowFullscreen 时）取占满整块屏幕的前台窗口，
-    // 桌面和任务栏不算。找不到返回 null。
+    // 第二个参数仅为兼容旧签名。绝不根据窗口是否全屏扩大范围。
     public static WindowInfo Pick(string[] exeNames, bool allowFullscreen) {
       List<WindowInfo> list = List();
       WindowInfo best = null;
@@ -524,15 +552,7 @@ namespace RealHomeScreen {
           }
         }
       }
-      if (best != null) return best;
-      if (!allowFullscreen) return null;
-      foreach (WindowInfo w in list) {
-        if (!w.Foreground || !w.CoversMonitor) continue;
-        if (w.ClassName == "Progman" || w.ClassName == "WorkerW" || w.ClassName == "Shell_TrayWnd") continue;
-        if (string.Equals(w.Exe, "explorer.exe", StringComparison.OrdinalIgnoreCase)) continue;
-        return w;
-      }
-      return null;
+      return best;
     }
   }
 

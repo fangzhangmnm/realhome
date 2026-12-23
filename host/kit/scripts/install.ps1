@@ -42,6 +42,7 @@ try {
     if (-not (Test-Path $Dest)) { New-Item -ItemType Directory -Path $Dest | Out-Null }
     foreach ($item in (Get-ChildItem -LiteralPath $srcRoot -Force)) {
       # 已有的 config.json 保留（口令不变）；其余覆盖。
+      if ($item.Name -eq '更新已装主机.cmd') { continue }
       if ($item.Name -eq 'config.json' -and (Test-Path (Join-Path $Dest 'config.json'))) { continue }
       Copy-Item -LiteralPath $item.FullName -Destination $Dest -Recurse -Force
     }
@@ -56,7 +57,8 @@ try {
 
   Step '2/6 口令'
   $cfg = Get-KitConfig
-  if (-not $cfg.pin) { $cfg.pin = New-RandomDigits 6; Say '生成了新的观看口令。' } else { Say '沿用已有的观看口令。' }
+  Initialize-ViewerPins $cfg
+  Say '游戏口令与整屏口令已分开，头显只需游戏口令。'
   if (-not $cfg.publishSecret) { $cfg.publishSecret = New-RandomToken 16 }
   Save-KitConfig $cfg
 
@@ -105,7 +107,7 @@ try {
   $wc = Test-WindowCapture $cfg $chosen
   $cfg.windowCaptureOk = [bool]$wc.ok
   $diag.Add("window capture (gfxcapture): " + $(if ($wc.ok) { 'OK' } else { 'FAIL' }) + " :: $($wc.detail)")
-  Say ("只抓一个窗口：" + $(if ($cfg.windowCaptureOk) { '可用' } else { '不可用（游戏占满屏幕时改抓整屏）' }))
+  Say ("只抓一个窗口：" + $(if ($cfg.windowCaptureOk) { '可用' } else { '不可用（游戏窗口停用）' }))
   Save-KitConfig $cfg
 
   Step '4/6 Tailscale 内网 HTTPS'
@@ -183,8 +185,8 @@ try {
   [void](Start-KitMediamtx)
   $up = Test-KitHttp $cfg $ts 15
   $diag.Add("mediamtx http: " + $(if ($up) { 'OK' } else { 'FAIL' }))
-  $diag.Add("mode: lan=$([bool]$cfg.lan) tailnetHttps=$([bool]$cfg.tailnetHttps) httpPort=$($cfg.httpPort) udpPort=$($cfg.udpPort) httpsPort=$($cfg.httpsPort)")
-  if ($up -and $cfg.tailnetHttps -and $ts) {
+  $diag.Add("mode: lanTls=$([bool]$cfg.lanTls) tailnetHttps=$([bool]$cfg.tailnetHttps) httpPort=$($cfg.httpPort) udpPort=$($cfg.udpPort) httpsPort=$($cfg.httpsPort)")
+  if ($up -and -not $cfg.lanTls -and $cfg.tailnetHttps -and $ts) {
     # 第一次用这个 HTTPS 地址时 Tailscale 要现签证书（几秒到几十秒）。这里先走一次，之后设备来连就不用等。
     # 播放页要口令，回 401 是正常的：只要拿到了 HTTP 应答，就说明证书签好了、转发通了。
     try { [void](Invoke-WebRequest -UseBasicParsing -Uri "https://$($ts.dnsName):$($cfg.httpsPort)/game/" -TimeoutSec 60); $diag.Add('https warm-up: OK (200)') }

@@ -155,11 +155,11 @@
         <h3>PC 屏幕</h3>
         <label class="setting-field">
           <span>电脑地址</span>
-          <input id="pcScreenAddress" type="text" placeholder="192.168.1.20" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <input id="pcScreenAddress" type="text" placeholder="https://…ts.net:8443" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
         </label>
         <label class="setting-field">
           <span>口令</span>
-          <input id="pcScreenPass" type="text" inputmode="numeric" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <input id="pcScreenPass" type="password" inputmode="numeric" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
         </label>
         <label class="setting-field">
           <span>画面来源</span>
@@ -172,6 +172,8 @@
           <input type="checkbox" id="pcScreenEnabled" />
           <span>接收这台电脑的画面</span>
         </label>
+        <p class="setting-hint">Quest 用配对页的游戏口令，Xbox 手柄直接连电脑。收藏本页的 <a href="?screen=1">全屏看入口</a>，下次打开就连。</p>
+        <button id="pcScreenWatch" type="button" class="pc-view-btn" disabled>全屏看</button>
         <p id="pcScreenStatus" class="pc-screen-status">没开</p>
         <label class="setting-field">
           <span class="setting-field-head"><span>屏幕宽度</span><span id="pcScreenWidthValue">1.6 米</span></span>
@@ -301,6 +303,6 @@
     <!-- Built by scripts/build.sh → ./dist/realhome-<hash>.mjs (content-hashed).
          three / msal stay external via the importmap above (vendor not bundled).
          build.sh seds this hash; don't hand-edit the filename. -->
-    <script type="module" src="./dist/realhome-35d5047f7696.mjs"></script>
+    <script type="module" src="./dist/realhome-465e9cde2b3b.mjs"></script>
   </body>
 </html>

@@ -58,6 +58,16 @@ with zipfile.ZipFile(root + '.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=6) 
             z.write(p, p)            # 非 ASCII 的文件名 zipfile 会自动标成 UTF-8
 EOF
   )
+  # 旧主机只需要这些脚本。不要把预置配置、配对信息或日志塞进更新包。
+  ( cd "$OUT" && python3 -I - <<'EOF'
+from pathlib import Path
+from zipfile import ZipFile, ZIP_DEFLATED
+root = Path("RealHome-PC-Screen")
+with ZipFile("RealHome-Quest-Update.zip", "w", ZIP_DEFLATED) as z:
+    for f in [root / "更新已装主机.cmd", *sorted((root / "scripts").glob("*.ps1"))]:
+        z.write(f, Path("RealHome-Quest-Update") / f.relative_to(root))
+EOF
+  )
   echo "[pack] $(du -h "$OUT/RealHome-PC-Screen.zip" | cut -f1)  $OUT/RealHome-PC-Screen.zip"
   # 一步安装：把它和 zip 放在同一个文件夹里，双击 = 解压到临时目录再运行安装脚本。
   cp "$HERE/setup-from-zip.cmd" "$OUT/安装 RealHome PC 屏幕.cmd"
