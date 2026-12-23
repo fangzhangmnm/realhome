@@ -2,6 +2,14 @@
 
 > GPT-6（小版本、变体未知）· Codex · 2026-12-22。给 Fable 的调研与审查底稿。依据为仓主本轮需求、随后两条补充、RealHome 本地 main `a5c6ea6` 与下列上游资料。仅提案，未选定依赖、装机、开放网络或做真机验收。
 
+> 同日补充 · GPT-6（小版本、变体未知）· Codex。仓主随后询问 Piik，并希望减少技术研究和干预。审查后建议**先用 Piik 试一次只看游戏窗口**，原稿 `2042cdb` 中排第一的 Moonlight‑Web 改为备选。顺序是作者建议，仓主没有指定框架。
+
+## Fable 从这里接
+
+优先交付一次能反复使用的开局体验。评估时把首次配置、下次开局、出错恢复各自要做的操作分开记。先找最短的可用路径。现成工具如果已经好用，可以交付经过验证的配置与使用方法。日常仍要重选窗口或频繁授权时，找出具体多余的步骤再决定写多少代码。普通浏览器应能独立使用，房间内大屏可后接。
+
+先按本轮派工范围做安全审查。选型、对照实验、可逆实现细节由接手者根据证据判断。无 GPD 或 Quest 时，先用合成画面验证连接、权限、撤销与恢复，单独列明真机未知项。需要人参与时，一次汇总还缺的设备操作或授权。最终给出能用的路径、实测结果和剩余限制。
+
 ## 先把一场狩猎打完
 
 仓主已确认由 GPD 核显跑 PC 版《怪物猎人：世界》和日常桌面，Xbox 手柄必需，Quest 和普通屏幕都应能接。日常目标是「即开即用」。优先把配置从每次使用挪到首次配对。希望试 RealHome，也希望摘掉头显继续用。下面假设 Windows、家中局域网、手柄够得着 GPD。商店、具体芯片、Windows 版本、Quest 型号和路由环境尚未确认。[Pocket 4](https://www.gpd.hk/newsinfo/986170.html?templateId=21804) 与 [WIN 4](https://www.gpd.hk/gpdwin42025techspecs) 有不同配置，先读实际设备型号再选编码器。
@@ -21,12 +29,21 @@
 
 1. **先测本地。** GPD 插电，保留现有功耗、散热和驱动设置。在同一训练场做转镜头、翻滚、连击，再跑有特效的任务。记实际渲染分辨率、FPS、帧时间尾部和热稳态。若本地已不稳，先降游戏画质或锁到能稳的帧率。串流会增加采集和编码负担，不能提高本机算力。
 2. **有现成客户端就拿来做对照。** 现有 Steam 或 Meta 链路若能出画，沿用同一场景测一次，不再为它做第二套入口。没有客户端就用本机屏，普通显示器直接接视频输出。只为大屏时，支持 DP 视频输出的 USB-C 可试[兼容的 XREAL 直连](https://tutorials.xreal.com/docs/glasses/pro-plus/first-use/setup/)，先核对具体眼镜。Quest 可选 [HDMI Link](https://www.meta.com/blog/hdmi-link-launch/)，GPD 输出 HDMI，经能实际采集 1080p60 的 UVC/UAC 采集卡和 USB 3 接头显。选静音并核实音源。无需无线串流服务，仍有采集与显示延迟，需布线，也进不了 RealHome 的房间。
-3. **只审一个网页候选，过关才试。** 优先评估下节的 Moonlight‑Web 受限访客。先在隔离的测试 Windows 和普通浏览器用无私人内容的画面验证权限，再到 GPD、Quest 浏览器平面页。若候选达标，第一版就停在独立网页。安装器、权限或内网限制不合格就换路径，别花几周改一个远控服务。
+3. **一次只试一个网页候选。** 先评估下节的 Piik。先在隔离的测试 Windows 和普通浏览器用无私人内容的画面验证权限，再到 GPD、Quest 浏览器平面页。若候选达标，第一版就停在独立网页。安装器、权限或内网限制不合格就换路径，别花几周改一个远控服务。
 4. **只有画面进房间确实值得时再加 WebXR。** 同样的视频先测平面，再测轻量房间。任一阶段慢，保留上一阶段入口。网页只能做到办公时，游戏保留直连或原生客户端。
 
-## 两个重名的项目要分开看
+## 首试 Piik，保留两种 Moonlight 网页方案
 
-### 首审 linckosz/moonlight-web
+### TNTcraftHIM/Piik
+
+[Piik v3.2.1](https://github.com/TNTcraftHIM/Piik/releases/tag/v3.2.1) 的 [Windows 采集端](https://raw.githubusercontent.com/TNTcraftHIM/Piik/v3.2.1/crates/native/README.md)用 Windows Graphics Capture 抓窗口，D3D11 转换，支持 H.264 硬编和 WebRTC。它和 Moonlight‑Web 共享部分底层技术，各自处理信令、入房和输入授权。无需叠装 Sunshine 或再部署 Piik Server。若集成，先查接收端取得媒体轨的位置，不能假定协议、接口或认证可互换。
+
+1. **只看。** 在 [Piik App](https://piik.tv/docs/zh/app) 明确选局域网访问，建有准入限制的私有房间。核查实际监听、地址、外联及访问范围，不用公共演示站、自动公网隧道或路由器映射。先共享测试窗口，关闭源声音、语音及远控。用未批准的第二台设备验证无法看到画面。Xbox 直接连 GPD，不需要为此安装虚拟手柄。
+2. **再进。** 普通浏览器和 Quest 平面页分别验证证书、进房观看、断线、关闭观看页、重开主机分享页和重启。按[播放说明](https://piik.tv/docs/zh/sharing)，接收端停看不影响主机的分享，主机刷新或关闭发起分享的页面则会结束采集，房间仍可保留。记录是否每次都得回 GPD 点分享。实测是否回退到软件编码、播放缓冲增加多少延迟。
+3. **办公另测。** [远控说明](https://github.com/TNTcraftHIM/Piik/blob/v3.2.1/docs/guide/remote-control.zh-CN.md)要求用于控制的浏览器处于 HTTPS 或 localhost。选每次询问，拒绝观众自动取得控制。新分享不自动启用控制。获准时可同时获得键鼠和受支持的手柄输入，不能把它当作仅手柄权限。实测切源、断开、锁屏与主机紧急停止。共享窗口的边界不能保证限制所有键盘操作。
+4. **何时换。** 若主要卡在反复选源，先核查能否由 GPD 本地一键发起。若传输延迟过高，同条件用原生 Moonlight 对照。若需要细分权限，评估下节受限访客。若只想把游戏画面贴进房间而 Piik 必须大改，评估后文 MediaMTX 只读路径。
+
+### 备选 linckosz/moonlight-web
 
 [v0.5.1 说明](https://github.com/linckosz/moonlight-web/blob/v0.5.1/README.md)和[发布记录](https://github.com/linckosz/moonlight-web/releases/tag/v0.5.1)描述了单机采集、硬件编码、浏览器解码和应用快捷方式。它自带 Windows 主机，可以先省去 Sunshine。上游声称的延迟不计入本机成绩。未找到这台 Quest 与 GPD 组合的可靠实测。
 
@@ -72,13 +89,13 @@ Sunshine 对照也要收权限。按[配置说明](https://docs.lizardbyte.dev/p
 | 接点，基于 `a5c6ea6` | 建议 |
 |---|---|
 | [启动与入场](../../src/app.js#L120)、[入场手势](../../src/app.js#L385)、[现有菜单](../../index.html#L182) | 首页仍直接显示世界。用户点屏幕后才加载串流模块。先出平面首帧，再由明确手势进入 [immersive-vr](https://developer.mozilla.org/en-US/docs/Web/API/XRSystem/requestSession)。不要在异步握手后假设还有手势，处理[播放被拒](https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Autoplay)。保留二维独立入口，绕开现有自动进 VR 或锁鼠标的分支 |
-| [上游传输表 §5](https://github.com/linckosz/moonlight-web/blob/v0.5.1/docs/wiki/05-Streaming-and-Transports.md)、[本仓 VideoTexture](../../src/vendor/three/build/three.core.js#L29423) | 平面页可按上游默认方案测。进场实验明确选 `webrtc-media-udp`、H.264，拿真实媒体流接 `video.srcObject`。默认优先走的 `webrtc-dc-udp` 经 WebCodecs 到 canvas，拿不到同样的视频轨。先验证受限访客能选模式、能在同一页拿到媒体轨，协议和许可均允许。再用相同媒体模式复测平面作对照。若须大改上游，改试 [MediaMTX reader 的 onTrack](https://mediamtx.org/docs/read/web-browsers) 或留在平面 |
+| [Moonlight‑Web 专用传输表 §5](https://github.com/linckosz/moonlight-web/blob/v0.5.1/docs/wiki/05-Streaming-and-Transports.md)、[本仓 VideoTexture](../../src/vendor/three/build/three.core.js#L29423) | 若走 Piik，先确认接收页的媒体流能否交给视频元素。若走 Moonlight‑Web，进场实验明确选 `webrtc-media-udp`、H.264，拿真实媒体流接 `video.srcObject`。默认优先走的 `webrtc-dc-udp` 经 WebCodecs 到 canvas，拿不到同样的视频轨。先验证受限访客能选模式、能在同一页拿到媒体轨，协议和许可均允许。再用相同媒体模式复测平面作对照。若须大改上游，改试 [MediaMTX reader 的 onTrack](https://mediamtx.org/docs/read/web-browsers) 或留在平面 |
 | [场景与销毁](../../src/scene.js#L75)、[主循环](../../src/app.js#L1191)、[单次渲染决定](../adr/0001-single-pass-render-no-vr-two-pass.md) | 用单块固定在房间的平面、VideoTexture、MeshBasicMaterial，实测 sRGB，按实帧宽高比留边。屏幕由运行时拥有，与 worldRoot 并列，切世界主动撤下。不要给每眼再开一套解码、复制 canvas 像素或添加第二次渲染。第一版只在平面菜单定位置与尺寸。验证遮挡、文字清晰度和头动稳定性 |
 | [平面控制](../../src/controls.js#L16)、[XR 控制](../../src/xrControls.js#L65)、[逐帧输入与重载](../../src/app.js#L1214) | 给房间和远程会话明确的输入焦点。现有键盘全局监听、鼠标锁定、平面手柄转头与行走、XR 未知手别兼作双手快捷键都要管。远控时房间收到中立输入，保留头部追踪、物理和本地退出。手柄直连 GPD 时不要等待网页找到手柄。勿转发 Quest Touch 或把它当 Xbox |
 | [XR 事件](../../src/app.js#L185)、[启动失败恢复](../../src/glResilience.js)、[错误显示](../../index.html#L39) | 监听断线、页面隐藏、失焦、[XR visible-blurred / hidden](https://developer.mozilla.org/en-US/docs/Web/API/XRSession/visibilitychange_event)、摘机、会话结束、切世界和运行中 WebGL 丢失。释放按键和指针，立刻遮黑、停声、关会话，清轨道、纹理和事件。防旧连接异步回调复活。启动重试只恢复外壳，不自动恢复控制。错误栏不给出含令牌的 URL |
 | [离线缓存](../../service-worker.js#L91)、[部署清单](../../.github/workflows/deploy.yml) | 两种 SW 都会写入成功的普通同源 GET，读取时忽略查询串。独立接收页先不用 RealHome 的 SW。私有构建若复用，缓存只准静态外壳，会话、信令、邀请、诊断全部网络直通并加 no-store。不要把令牌、图像或按键放进 Cache、IDB、世界、云姿态或日志。现有 GitHub Pages 只放静态文件，开发与正式同源，不能靠路径隔离权限 |
 
-网页项目的 GPL-3.0 代码先独立运行。若要抽取客户端、修改或随私有构建以外的页面分发，先核对所选版本的许可证、依赖和源码交付安排。家族约定要求依赖随仓，改缓存或图库前先读家族模式库。范围不包括推送或发布。
+[Piik 自有代码](https://github.com/TNTcraftHIM/Piik#license)采用 MIT，依赖另计。两个 Moonlight 网页项目的 GPL-3.0 代码先独立运行。若要抽取客户端、修改或随私有构建以外的页面分发，先核对所选版本的许可证、依赖和源码交付安排。家族约定要求依赖随仓，改缓存或图库前先读家族模式库。范围不包括推送或发布。
 
 ### Quest 手柄前例
 
