@@ -52,7 +52,6 @@ function Get-KitDefaults {
     encoder        = ''          # 安装时自检选出来的编码方案名
     windowCaptureOk = $true      # 这台机器上「只抓一个窗口」能不能用（安装时自检）
     tailnetHttps   = $false      # Tailscale 的内网 HTTPS 转发配好没有（安装时写）
-    diagnosticsTo  = ''          # 装完把诊断信息（不含口令）用 Tailscale 发给哪台设备；空 = 不发
   }
 }
 function Get-KitConfig {

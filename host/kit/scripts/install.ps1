@@ -13,20 +13,17 @@ param([switch]$NoOpen, [string]$Dest = '')
 $ErrorActionPreference = 'Stop'
 function Say([string]$s) { Write-Host $s }
 function Step([string]$s) { Write-Host ''; Write-Host "== $s" -ForegroundColor Cyan }
-# 诊断信息（不含口令）用 Tailscale 发给 config.json 里 diagnosticsTo 写的那台设备，方便远程核对。
-# 没写、没有 Tailscale、发不出去都不影响使用。
+# 诊断信息（不含口令：机型、显卡、自检结果、端口）除了留在安装文件夹里，再放一份到安装包旁边
+# （用「一步安装」启动时，RHSETUPDIR = 那个启动文件所在的文件夹）。安装包如果放在自己的同步盘里，
+# 这份文件会跟着同步回去，方便在另一台设备上核对。放不了不影响使用。
 function Send-Diagnostics([string]$path) {
   try {
     if (-not (Test-Path $path)) { return }
-    $c = Get-KitConfig
-    $t = Get-TailscaleInfo
-    if (-not $c.diagnosticsTo -or -not $t) { return }
-    $copy = Join-Path $env:TEMP "realhome-screen-diagnostics-$($env:COMPUTERNAME).txt"
+    $dir = $env:RHSETUPDIR
+    if (-not $dir -or -not (Test-Path $dir)) { return }
+    $copy = Join-Path $dir "diagnostics-$($env:COMPUTERNAME).txt"
     Copy-Item -Force $path $copy
-    $r = Invoke-Hidden $t.exe "file cp `"$copy`" $($c.diagnosticsTo):" 30
-    Remove-Item -Force $copy -ErrorAction SilentlyContinue
-    if ($r.code -eq 0 -and -not $r.timedOut) { Say "诊断信息（不含口令）已经用 Tailscale 发到 $($c.diagnosticsTo)。" }
-    else { Say "诊断信息没发出去（不影响使用）。文件在：$path" }
+    Say "诊断信息（不含口令）另放了一份在安装包旁边：$copy"
   } catch { }
 }
 
