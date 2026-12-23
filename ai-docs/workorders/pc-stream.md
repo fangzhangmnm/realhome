@@ -73,9 +73,16 @@ GPT 的报告把 Piik 排第一。三项独立审查（各读源码 / 一手资�
 4. 只让接收端看见专用地址：默认只有回环和 Tailscale 地址在听；局域网要单独放行；没有端口映射、没有 STUN / TURN、不连任何第三方。
 5. 证书：tailnet 用 Tailscale 的内网 HTTPS（可信证书）；局域网是明文 HTTP（口令在局域网里是明文传的——只保护「游戏窗口」这一路）。
 
+## 送达和回传（第 5 刀的入口）
+
+- 这个 tailnet 没开 Tailscale 的传文件功能（`tailscale file cp` 报 missing required Taildrop capability），所以主机包推到了 TinyLili 的临时区：`Spaces/20260912 临时区/20261222 RealHome PC 屏幕主机包`（一个 zip、一个「一步安装」的启动文件、一页说明）。主机上从同步过去的文件夹里双击启动文件，或者从内网地址下载。
+- 安装时把一份不含口令的诊断信息（机型、显卡、自检结果、网络类别、端口）放在启动文件旁边（`diagnostics-<电脑名>.txt`），它会跟着同步回来；接手的 AI 读这一份就知道装成什么样了。
+- 包里预置了观看口令，原件在开发机的本地目录里（不进仓；位置记在 Almost Singularity 的交接里）。
+- 2026-12-22 用线上的开发版（`https://fangzhangmnm.github.io` 这个来源）连过开发机回环上的主机包配置：无头 Chromium 149 不授予本地网络权限时请求被拒，授予之后连上、1080p 出画面。说明两件事：主机包「只认 RealHome 来源」的检查对线上的页面放行；新版 Chromium 确实在执行本地网络访问那一套。
+
 ## 还要人做的（第 5、6 刀的入口）
 
-1. 在主机上双击安装包里的「安装.cmd」。
+1. 在主机上双击「安装 RealHome PC 屏幕.cmd」（在 TinyLili 临时区那个文件夹里）。
 2. iPad 上打开 RealHome 开发版，填配对信息页上的地址和口令。
 3. Quest：先在主机上运行「允许局域网设备观看.cmd」（管理员确认一次），再在 Quest 浏览器里试。https 页面连 http 地址在 Quest 上通不通是未知数；不通的话两条路：Quest 装 Tailscale，或用主机自带的播放页（只能平面看）。
 
