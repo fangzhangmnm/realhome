@@ -113,6 +113,8 @@ GPT 的报告把 Piik 排第一。三项独立审查（各读源码 / 一手资�
 
 「仍然是网页的激进做法 这个不是激进，而是你没做彻底……我现在对AGI的期待是很多人类纪元的基础设施都可以慢慢架空自己手撸顺手的了，下一代甚至七层协议都可以无视了」
 
+同一条主线的补充（user）：「包括可以丢帧，tcp vs udp」。现状（Fable 核对）：画面这一路已经是 UDP（WebRTC），握手走 TCP，经 tailnet 时外面再包一层 WireGuard（UDP）。自己写传输时要选不保序、可丢的通道（WebRTC 数据通道设成不重传，或 WebTransport 的数据报）；WebSocket 是 TCP，丢一个包后面全等，不能用。
+
 关于玩什么：「也许目前的技术水平只配玩rpg，环世界，饥荒只能摆烂。或者应付熊熊用高等级装备赶任务这个practicality其实现在也接得住」。user 以前试过 Virtual Desktop、Steam、USB 直连，后来买了 XREAL。
 
 关于 apk：「realhome做一个apk。不过quest安装麻烦吗，以及我还是希望保留网页端的方便」。
