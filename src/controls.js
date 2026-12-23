@@ -12,11 +12,24 @@ const LOOK_DEADZONE = 0.12;
 const PITCH_LIMIT = Math.PI / 2 - 0.01;
 const _euler = new THREE.Euler(0, 0, 0, "YXZ");
 
+function isEditable(el) {
+  if (!el || el.nodeType !== 1) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (tag !== "INPUT") return false;
+  return !["checkbox", "radio", "range", "button", "submit", "reset", "file", "color"].includes(el.type);
+}
+
 export function createFlatControls(camera, /* unused */_player, domElement) {
   const controls = new PointerLockControls(camera, domElement);
 
   const keys = { w: false, a: false, s: false, d: false, space: false, shift: false };
+  let placeScreenPending = false;   // T 键按下（边沿，按住不连发），readInputs 取走一次
   const onKey = (down) => (e) => {
+    // 在文本框里打字（抽屉里的「电脑地址」「口令」）不算操作：不走路、不吞空格、不挪屏幕。
+    // 松开照常处理，免得在框外按下、框里松开时键卡住。
+    if (down && isEditable(e.target)) return;
     const k = e.code;
     if (k === "KeyW") keys.w = down;
     else if (k === "KeyA") keys.a = down;
@@ -24,6 +37,7 @@ export function createFlatControls(camera, /* unused */_player, domElement) {
     else if (k === "KeyD") keys.d = down;
     else if (k === "Space") { keys.space = down; if (down) e.preventDefault(); }
     else if (k === "ShiftLeft" || k === "ShiftRight") keys.shift = down;  // dash
+    else if (k === "KeyT") { if (down && !e.repeat) placeScreenPending = true; }  // 把房间里的 PC 屏幕挪到面前
     else return;
   };
   document.addEventListener("keydown", onKey(true));
@@ -47,6 +61,8 @@ export function createFlatControls(camera, /* unused */_player, domElement) {
   // the InputSource seam: it only observes the shared fields; snapStickX/reload/
   // respawn come from makeInputFrame's defaults (XR-only, inert on this path).
   function readInputs() {
+    const placeScreen = placeScreenPending;
+    placeScreenPending = false;
     let walkX = 0, walkZ = 0, jumpHeld = false, dash = keys.shift;
     if (keys.w) walkZ += 1;
     if (keys.s) walkZ -= 1;
@@ -63,7 +79,7 @@ export function createFlatControls(camera, /* unused */_player, domElement) {
       if (pad.buttons[0]?.pressed) jumpHeld = true;
       if (pad.buttons[10]?.pressed) dash = true;   // L3 = dash
     }
-    return makeInputFrame({ walkX, walkZ, jumpHeld, dash });
+    return makeInputFrame({ walkX, walkZ, jumpHeld, dash, placeScreen });
   }
 
   // Apply gamepad smooth-look to camera.quaternion. Per-render-frame

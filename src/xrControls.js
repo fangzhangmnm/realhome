@@ -9,6 +9,7 @@
 //   right A / B          → jump            left thumbstick     → dash (hold)
 //   BOTH thumbsticks pressed (L3+R3) held ≥ RELOAD_HOLD_MS → live-reload world
 //   BOTH grips held ≥ RESPAWN_HOLD_MS                      → respawn to spawn
+//   BOTH triggers held ≥ PLACE_SCREEN_HOLD_MS               → 把房间里的 PC 屏幕挪到面前
 //     (each edge-fired once per press; see docs/20260524-world-transitions.md.)
 //   Note: L3 alone = dash, so during the L3+R3 reload combo dash is also
 //   active — harmless, since the user is standing still to invoke it and dash
@@ -28,6 +29,7 @@ function readStick(gp) {
 // longer hold; respawn (local, cheap) a shorter one.
 const RELOAD_HOLD_MS = 700;
 const RESPAWN_HOLD_MS = 500;
+const PLACE_SCREEN_HOLD_MS = 500;
 
 // Edge-latched timed hold. Returns true on the single frame the hold completes;
 // re-arms only after `active` goes false. State lives in the passed object.
@@ -46,6 +48,7 @@ export function createXrControls(renderer, /* unused */_player) {
   // Two-hand combo latches (closure-private; persist across frames).
   const reloadLatch = { start: 0, latched: false, holdMs: RELOAD_HOLD_MS };
   const respawnLatch = { start: 0, latched: false, holdMs: RESPAWN_HOLD_MS };
+  const placeScreenLatch = { start: 0, latched: false, holdMs: PLACE_SCREEN_HOLD_MS };
 
   // Buzz both controllers so the artist gets a tactile "got it" even though
   // the DOM HUD is invisible in immersive VR. Best-effort — not all runtimes
@@ -67,6 +70,7 @@ export function createXrControls(renderer, /* unused */_player) {
     let walkX = 0, walkZ = 0, snapStickX = 0, jumpHeld = false, dash = false;
     let leftStick = false, rightStick = false;   // thumbstick PRESS (buttons[3])
     let leftGrip = false, rightGrip = false;      // squeeze (buttons[1])
+    let leftTrigger = false, rightTrigger = false; // trigger (buttons[0])
 
     if (session) {
       for (const src of session.inputSources) {
@@ -89,11 +93,13 @@ export function createXrControls(renderer, /* unused */_player) {
         }
         const stickBtn = gp.buttons[3]?.pressed;
         const grip = gp.buttons[1]?.pressed;
-        if (isLeft) { leftStick = leftStick || stickBtn; leftGrip = leftGrip || grip; }
-        else if (isRight) { rightStick = rightStick || stickBtn; rightGrip = rightGrip || grip; }
+        const trigger = gp.buttons[0]?.pressed;
+        if (isLeft) { leftStick = leftStick || stickBtn; leftGrip = leftGrip || grip; leftTrigger = leftTrigger || trigger; }
+        else if (isRight) { rightStick = rightStick || stickBtn; rightGrip = rightGrip || grip; rightTrigger = rightTrigger || trigger; }
         else { // single unknown source: treat its press as "both" so the combos stay reachable
           if (stickBtn) { leftStick = true; rightStick = true; }
           if (grip) { leftGrip = true; rightGrip = true; }
+          if (trigger) { leftTrigger = true; rightTrigger = true; }
         }
       }
     }
@@ -102,10 +108,11 @@ export function createXrControls(renderer, /* unused */_player) {
     const now = performance.now();
     const reload = pollHold(reloadLatch, leftStick && rightStick, now);
     const respawn = pollHold(respawnLatch, leftGrip && rightGrip, now);
-    if (reload || respawn) pulseHaptics(session);
+    const placeScreen = pollHold(placeScreenLatch, leftTrigger && rightTrigger, now);
+    if (reload || respawn || placeScreen) pulseHaptics(session);
 
     // XR adapter of the InputSource seam — sets every field of the contract.
-    return makeInputFrame({ walkX, walkZ, snapStickX, jumpHeld, dash, reload, respawn });
+    return makeInputFrame({ walkX, walkZ, snapStickX, jumpHeld, dash, reload, respawn, placeScreen });
   }
 
   return { readInputs };

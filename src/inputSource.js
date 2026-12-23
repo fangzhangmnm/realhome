@@ -10,7 +10,7 @@
 // app.js read the fields off the returned frame.
 //
 // Field ownership:
-//   Shared  (both adapters set): walkX, walkZ, jumpHeld, dash
+//   Shared  (both adapters set): walkX, walkZ, jumpHeld, dash, placeScreen
 //   XR-only (flat leaves at default): snapStickX, reload, respawn
 // The XR-only fields are never read on the flat code path (snapStickX only in
 // stepVR; reload/respawn only under `if (isXR && …)` in app.js), so their flat
@@ -29,6 +29,7 @@
  * @property {number}  snapStickX Right-stick X for snap-turn edge detection, −1 … +1. XR-ONLY (flat: 0). Read by stepVR.
  * @property {boolean} reload     Edge-fired live-reload combo (L3+R3 held). XR-ONLY (flat: false). Read by app.js.
  * @property {boolean} respawn    Edge-fired respawn combo (both grips held). XR-ONLY (flat: false). Read by app.js.
+ * @property {boolean} placeScreen Edge-fired「把房间里的 PC 屏幕挪到面前」. SHARED (flat: T 键按下；XR: 两个扳机同时按住 500 ms). Read by app.js → pcScreen.frame.
  */
 
 /**
@@ -50,5 +51,6 @@ export function makeInputFrame(partial = {}) {
     snapStickX: partial.snapStickX ?? 0,
     reload:     partial.reload     ?? false,
     respawn:    partial.respawn    ?? false,
+    placeScreen: partial.placeScreen ?? false,
   };
 }

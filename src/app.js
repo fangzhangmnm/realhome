@@ -27,6 +27,8 @@ import { makeIcon, formatBytes, show, hide } from "./format.js";
 import { isOneDriveConfigured, SEATED_BUMP_M } from "./config.js";
 import { installSwUpdates } from "./swUpdates.js";
 import { guardGlContext } from "./glResilience.js";
+import { makeInputFrame } from "./inputSource.js";
+import { createPcScreen } from "./pcScreen.js";
 
 // Detected at boot: is this user agent capable of immersive-vr sessions?
 // Resolves async — by the time the user clicks a world card on Quest, set.
@@ -72,6 +74,28 @@ const enterPromptButton = document.getElementById("enterPromptButton");
 const enterPromptCancel = document.getElementById("enterPromptCancel");
 const pauseOverlay = document.getElementById("pauseOverlay");
 const pauseGalleryButton = document.getElementById("pauseGalleryButton");
+// PC 屏幕（设置那一节、顶栏的钮、全屏看）——接线在 pcScreen.js
+const pcScreenEls = {
+  addressInput: document.getElementById("pcScreenAddress"),
+  passInput: document.getElementById("pcScreenPass"),
+  sourceSelect: document.getElementById("pcScreenSource"),
+  enabledToggle: document.getElementById("pcScreenEnabled"),
+  statusEl: document.getElementById("pcScreenStatus"),
+  widthInput: document.getElementById("pcScreenWidth"),
+  widthValue: document.getElementById("pcScreenWidthValue"),
+  topButton: document.getElementById("pcScreenButton"),
+  view: {
+    root: document.getElementById("pcScreenView"),
+    video: document.getElementById("pcScreenVideo"),
+    bar: document.getElementById("pcScreenBar"),
+    closeButton: document.getElementById("pcScreenClose"),
+    statusEl: document.getElementById("pcScreenViewStatus"),
+    emptyEl: document.getElementById("pcScreenViewEmpty"),
+    statsButton: document.getElementById("pcScreenStatsToggle"),
+    statsEl: document.getElementById("pcScreenStats"),
+    fullscreenButton: document.getElementById("pcScreenFullscreen"),
+  },
+};
 
 // WebGL context creation can fail when the system is out of GPU memory (another
 // app / the Quest compositor holding it). guardGlContext catches that, shows the
@@ -97,6 +121,7 @@ const vignette = createVignette(camera);
 function tryLock() {
   if (renderer.xr.isPresenting) return;
   if (flat.isLocked()) return;
+  if (pcScreen.isViewOpen()) return;     // 全屏看开着：鼠标不锁定，三维世界不收输入
   // requestPointerLock rejects with "the root document is not valid for pointer
   // lock" when the document isn't focused — the usual case right after alt-tab,
   // before our window has actually taken focus. Attempting anyway just spams the
@@ -168,6 +193,8 @@ pauseGalleryButton.addEventListener("click", (e) => {
 // lock; a second Esc reaches us here to resume).
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  // 全屏看开着时 Esc 只关全屏看（回到原来的菜单），不去锁鼠标。
+  if (pcScreen.isViewOpen()) { pcScreen.closeView(); return; }
   if (renderer.xr.isPresenting) return;
   if (flat.isLocked()) return;
   const paused = !pauseOverlay.classList.contains("hidden");
@@ -504,6 +531,14 @@ const { renderWorldsList } = createGalleryView({ worldsListEl, logError, clearEr
 const worldLifecycle = createWorldLifecycle({
   worldSession, installWorld, renderWorldsList, setStatus, hideLoading, logError,
 });
+
+// PC 屏幕：一个接收器 + 全屏看 + 房间里的屏幕（挂在 scene 下，换世界不受影响）。
+const pcScreen = createPcScreen({
+  scene, camera, playerRig, xr: renderer.xr, worldSession, hasWorld,
+  getSetting, setSetting, openDrawer, els: pcScreenEls,
+});
+// 无头测试用的只读快照（网址带 ?pcScreenDebug 才挂；不含地址和口令）。
+if (new URLSearchParams(location.search).has("pcScreenDebug")) window.__pcScreenDebug = () => pcScreen.debugState();
 
 async function loadFile(file) {
   if (!/\.(glb|gltf)$/i.test(file.name)) { setStatus("not a .glb/.gltf"); return; }
@@ -1216,12 +1251,15 @@ renderer.setAnimationLoop(() => {
   // smooth-look writes camera.quaternion here (PointerLockControls
   // handles mouse-look via mousemove events). Either way, camera state
   // is current for the upcoming render.
-  if (!isXR) flat.applyLook(renderDt);
+  // 全屏看开着：三维世界不收输入（这一帧的输入换成中立的；适配器照读，把按键的边沿取走）。
+  const screenViewOpen = pcScreen.isViewOpen();
+  if (!isXR && !screenViewOpen) flat.applyLook(renderDt);
 
   // Read gameplay inputs once per render frame. Same inputs are used by
   // all physics steps in this frame — that's correct (inputs don't
   // change between sub-frame physics ticks).
-  const inputs = isXR ? xr.readInputs() : flat.readInputs();
+  const rawInputs = isXR ? xr.readInputs() : flat.readInputs();
+  const inputs = screenViewOpen ? makeInputFrame() : rawInputs;
 
   // In-VR two-hand shortcuts (edge-latched in xrControls, fire once per press):
   //   L3+R3 held → live-reload current world (re-fetch + reparse).
@@ -1255,11 +1293,15 @@ renderer.setAnimationLoop(() => {
   // Vignette reads current HMD pose vs tracking_origin (HMD pose is live).
   vignette.update(isXR ? player.getVignetteAmount() : 0, renderDt);
 
+  // PC 屏幕：摆放（进新世界 / 两个扳机 / T 键）、流的去向、贴图兜底更新。在物理步之后，相机已在这一帧的位置。
+  pcScreen.frame(inputs.placeScreen);
+
   // ONE render pass, identical for flat and XR. Skyboxes are ordinary layer-0
   // meshes (worldConvention.applySkyboxTweaks) depth-sorted with everything else,
   // so PC and VR render byte-for-byte the same. Camera near/far are owned solely
   // by scene.js (config NEAR/FAR); nothing here mutates them.
-  renderer.render(scene, camera);
+  // 全屏看盖住整个窗口时（非 XR）不画三维，省电。
+  if (isXR || !screenViewOpen) renderer.render(scene, camera);
 });
 
 // --- Service worker + PWA update detection (canonical 4-path pattern) ---
@@ -1275,3 +1317,4 @@ requestPersist().then((granted) => {
   console.log("persistent storage:", granted ? "granted" : "best-effort");
 });
 bootstrap();
+pcScreen.load().catch((err) => console.warn("PC screen settings load failed:", err?.name || "error"));
