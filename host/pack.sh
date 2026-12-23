@@ -8,7 +8,7 @@
 #
 # 用法：host/pack.sh <输出目录> [--config <config.json>] [--no-zip]
 #   --config  预先放进包里的配置（比如预先定好的口令、诊断发给哪台设备）。不给就由安装脚本现生成。
-# 输出：<输出目录>/RealHome-PC-Screen/ 和 <输出目录>/RealHome-PC-Screen.zip
+# 输出：<输出目录>/RealHome-PC-Screen/、<输出目录>/RealHome-PC-Screen.zip，以及一个和 zip 放在一起用的「一步安装」启动文件。
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${1:?用法：pack.sh <输出目录> [--config file] [--no-zip]}"; shift
@@ -59,5 +59,7 @@ with zipfile.ZipFile(root + '.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=6) 
 EOF
   )
   echo "[pack] $(du -h "$OUT/RealHome-PC-Screen.zip" | cut -f1)  $OUT/RealHome-PC-Screen.zip"
+  # 一步安装：把它和 zip 放在同一个文件夹里，双击 = 解压到临时目录再运行安装脚本。
+  cp "$HERE/setup-from-zip.cmd" "$OUT/安装 RealHome PC 屏幕.cmd"
 fi
 echo "[pack] 完成：$DEST"

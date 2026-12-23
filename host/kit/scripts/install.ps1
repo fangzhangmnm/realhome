@@ -117,7 +117,7 @@ try {
     $port = [int]$cfg.httpsPort
     $picked = 0
     $statusJson = ''
-    try { $statusJson = (& $ts.exe serve status --json 2>$null | Out-String) } catch { }
+    try { $statusJson = [string](Invoke-Hidden $ts.exe 'serve status --json' 15).stdout } catch { }
     $st = $null
     if ($statusJson.Trim()) { try { $st = $statusJson | ConvertFrom-Json } catch { } }
     for ($i = 0; $i -lt 10 -and $picked -eq 0; $i++) {

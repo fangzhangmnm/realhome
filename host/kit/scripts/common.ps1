@@ -84,8 +84,9 @@ function Get-TailscaleInfo {
   $exe = Find-TailscaleExe
   if (-not $exe) { return $null }
   try {
-    $json = & $exe status --json 2>$null | Out-String
-    if (-not $json) { return $null }
+    $r = Invoke-Hidden $exe 'status --json' 15
+    $json = [string]$r.stdout
+    if (-not $json.Trim()) { return $null }
     $st = $json | ConvertFrom-Json
     if ($st.BackendState -ne 'Running') { return $null }
     $ip4 = $null
@@ -171,7 +172,9 @@ function Get-FfmpegArgs($plan, [string]$sourceFilter, [string[]]$output, [string
   return @('-hide_banner', '-loglevel', 'warning', '-nostdin', '-f', 'lavfi', '-i', $graph) + $extra + $plan.enc + $output
 }
 
-# 跑一个进程，等它结束或超时；返回 @{ code; output; timedOut }。窗口不显示。
+# 跑一个进程，等它结束或超时；窗口不显示。返回 @{ code; output; stdout; timedOut }：
+# output = 标准输出和标准错误合在一起（给日志看），stdout = 只有标准输出（要解析的时候用）。
+# 不用 PowerShell 的 `& exe 2>$null`：5.1 里 $ErrorActionPreference = 'Stop' 时，原生程序往标准错误写一行就会抛异常。
 function Invoke-Hidden([string]$file, [string]$arguments, [int]$timeoutSec) {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $file
@@ -182,10 +185,12 @@ function Invoke-Hidden([string]$file, [string]$arguments, [int]$timeoutSec) {
   $psi.RedirectStandardOutput = $true
   $p = New-Object System.Diagnostics.Process
   $p.StartInfo = $psi
-  $sb = New-Object System.Text.StringBuilder
-  $handler = { if ($EventArgs.Data -ne $null) { [void]$Event.MessageData.AppendLine($EventArgs.Data) } }
-  $e1 = Register-ObjectEvent -InputObject $p -EventName ErrorDataReceived -Action $handler -MessageData $sb
-  $e2 = Register-ObjectEvent -InputObject $p -EventName OutputDataReceived -Action $handler -MessageData $sb
+  $all = New-Object System.Text.StringBuilder
+  $outOnly = New-Object System.Text.StringBuilder
+  $onErr = { if ($EventArgs.Data -ne $null) { [void]$Event.MessageData.AppendLine($EventArgs.Data) } }
+  $onOut = { if ($EventArgs.Data -ne $null) { [void]$Event.MessageData[0].AppendLine($EventArgs.Data); [void]$Event.MessageData[1].AppendLine($EventArgs.Data) } }
+  $e1 = Register-ObjectEvent -InputObject $p -EventName ErrorDataReceived -Action $onErr -MessageData $all
+  $e2 = Register-ObjectEvent -InputObject $p -EventName OutputDataReceived -Action $onOut -MessageData @($all, $outOnly)
   [void]$p.Start()
   $p.BeginErrorReadLine(); $p.BeginOutputReadLine()
   $timedOut = $false
@@ -198,7 +203,7 @@ function Invoke-Hidden([string]$file, [string]$arguments, [int]$timeoutSec) {
   Unregister-Event -SourceIdentifier $e1.Name; Unregister-Event -SourceIdentifier $e2.Name
   $code = -1
   try { $code = $p.ExitCode } catch { }
-  return @{ code = $code; output = $sb.ToString(); timedOut = $timedOut }
+  return @{ code = $code; output = $all.ToString(); stdout = $outOnly.ToString(); timedOut = $timedOut }
 }
 
 # --- MediaMTX 配置 ---

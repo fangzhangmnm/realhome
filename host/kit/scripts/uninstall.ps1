@@ -12,7 +12,7 @@ if (Test-Path $lnk) { Remove-Item -Force $lnk; Write-Host '已去掉自启的快
 $ts = Get-TailscaleInfo
 if ($ts -and $cfg.tailnetHttps) {
   try {
-    $st = (& $ts.exe serve status --json 2>$null | Out-String) | ConvertFrom-Json
+    $st = ([string](Invoke-Hidden $ts.exe 'serve status --json' 15).stdout) | ConvertFrom-Json
     $key = "$($ts.dnsName):$([int]$cfg.httpsPort)"
     $target = "http://127.0.0.1:$([int]$cfg.httpPort)"
     if ($st.Web -and ($st.Web.PSObject.Properties.Name -contains $key) -and $st.Web.$key.Handlers.'/'.Proxy -eq $target) {
