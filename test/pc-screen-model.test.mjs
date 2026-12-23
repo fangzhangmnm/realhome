@@ -80,7 +80,7 @@ describe("pc screen status text", () => {
   });
   it("https 页面连 http 地址连不上：多一句说明；https 地址不加", () => {
     eq(statusText(st("waiting", "unreachable"), { ...ctx, pageProtocol: "https:" }),
-      "连不上电脑（这个页面是 https、地址是 http，浏览器可能不让连）");
+      "连不上电脑（这个页面是 https、地址是 http：浏览器问「本地网络」时要点允许；iPad、iPhone 上要换成 https 的地址）");
     eq(statusText(st("waiting", "unreachable"), { ...ctx, pageProtocol: "https:", url: "https://h.ts.net/game/whep" }), "连不上电脑");
   });
   it("开着但地址认不出来", () => {

@@ -80,7 +80,8 @@ export function readPlace(p) {
 }
 
 // ── 状态字 ───────────────────────────────────────────────────────────
-const MIXED_NOTE = "（这个页面是 https、地址是 http，浏览器可能不让连）";
+// https 页面连 http 地址：Chromium 系会弹一次「本地网络」权限（点了不允许就连不上）；iPad / iPhone 的浏览器直接不让连。
+const MIXED_NOTE = "（这个页面是 https、地址是 http：浏览器问「本地网络」时要点允许；iPad、iPhone 上要换成 https 的地址）";
 
 /**
  * @param {{status: string, reason: string|null, width?: number, height?: number, quiet?: boolean, stream?: any}} state 接收器的 getState()
