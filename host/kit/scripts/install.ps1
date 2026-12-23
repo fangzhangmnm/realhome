@@ -4,8 +4,8 @@
 #   2. 生成口令（已有就保留）
 #   3. 自检：试几种编码方案，选第一个能用的；弹一个小窗口几秒钟，试一下「只抓一个窗口」能不能用
 #   4. 配 Tailscale 的内网 HTTPS 转发（只对 tailnet 里的设备开放）
-#   5. 在「启动」文件夹放一个快捷方式（登录后自动待命）
-#   6. 现在就启动，并打开配对信息页
+#   5. 在「启动」文件夹放一个快捷方式（登录后自动待命，并在托盘里显示一个图标）；在开始菜单里放一组入口
+#   6. 现在就启动（托盘里出现图标），并打开配对信息页
 #   -NoOpen       装完不打开配对信息页
 #   -Dest <路径>  装到别的位置（测试用）
 param([switch]$NoOpen, [string]$Dest = '')
@@ -52,6 +52,7 @@ try {
   if (-not (Test-Path $script:Ffmpeg) -or -not (Test-Path $script:Mediamtx)) { throw "bin 文件夹里缺 ffmpeg.exe 或 mediamtx.exe" }
   if (-not (Test-Path $script:LogDir)) { New-Item -ItemType Directory -Path $script:LogDir | Out-Null }
   Stop-KitProcesses
+  Stop-KitTray
 
   Step '2/6 口令'
   $cfg = Get-KitConfig
@@ -152,19 +153,30 @@ try {
   }
   Save-KitConfig $cfg
 
-  Step '5/6 登录后自动待命'
-  $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-  $startScript = Join-Path $Dest 'scripts\start.ps1'
+  Step '5/6 登录后自动待命 + 开始菜单入口'
+  # 「启动」文件夹：登录后显示托盘图标，并把待命的服务起起来。
   $lnkPath = Join-Path ([Environment]::GetFolderPath('Startup')) $script:ShortcutName
-  $ws = New-Object -ComObject WScript.Shell
-  $lnk = $ws.CreateShortcut($lnkPath)
-  $lnk.TargetPath = Join-Path $env:SystemRoot 'System32\conhost.exe'
-  $lnk.Arguments = "--headless `"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$startScript`""
-  $lnk.WorkingDirectory = $Dest
-  $lnk.WindowStyle = 7
-  $lnk.Description = 'RealHome PC Screen (MediaMTX, on-demand capture)'
-  $lnk.Save()
-  Say "快捷方式：$lnkPath"
+  if (Test-Path -LiteralPath $lnkPath) { Remove-Item -LiteralPath $lnkPath -Force }
+  [void](New-KitShortcut ([Environment]::GetFolderPath('Startup')) ([System.IO.Path]::GetFileNameWithoutExtension($script:ShortcutName)) 'tray.ps1' '' -Hidden)
+  Say "自启快捷方式：$lnkPath"
+  # 开始菜单：一组入口（名字用码点拼，不依赖脚本文件的编码）。建不成不影响使用。
+  try {
+    $menuDir = Join-Path ([Environment]::GetFolderPath('Programs')) $script:StartMenuFolderName
+    $n = @{
+      pair  = ([char]0x914D + [char]0x5BF9 + [char]0x4FE1 + [char]0x606F -join '')                         # 配对信息
+      start = ([char]0x542F + [char]0x52A8 -join '')                                                     # 启动
+      stop  = ([char]0x505C + [char]0x6B62 -join '')                                                     # 停止
+      lan   = ([char]0x5141 + [char]0x8BB8 + [char]0x5C40 + [char]0x57DF + [char]0x7F51 + [char]0x8BBE + [char]0x5907 + [char]0x89C2 + [char]0x770B -join '')   # 允许局域网设备观看
+      unin  = ([char]0x5378 + [char]0x8F7D -join '')                                                     # 卸载
+    }
+    [void](New-KitShortcut $menuDir $n.pair 'pairing.ps1' '' -Hidden)
+    [void](New-KitShortcut $menuDir $n.start 'tray.ps1' '' -Hidden)
+    [void](New-KitShortcut $menuDir $n.stop 'stop.ps1' '' -Hidden)
+    [void](New-KitShortcut $menuDir $n.lan 'lan.ps1')
+    [void](New-KitShortcut $menuDir $n.unin 'uninstall.ps1')
+    Say "开始菜单：$menuDir"
+    $diag.Add('start menu: OK')
+  } catch { $diag.Add("start menu: FAIL $($_.Exception.Message)"); Say '开始菜单入口没建成（不影响使用）。' }
 
   Step '6/6 启动'
   Write-MediamtxConfig $cfg $ts
@@ -190,7 +202,8 @@ try {
   [System.IO.File]::WriteAllLines($diagPath, $diag, (New-Object System.Text.UTF8Encoding($false)))
 
   if (-not $up) { throw 'MediaMTX 启动后没有应答（看 logs\mediamtx.log）。' }
-  Say '已启动，正在待命。'
+  Start-KitTray -NoStart
+  Say '已启动，正在待命。任务栏右下角的托盘里多了一个显示器形状的图标：金色 = 待命，绿色 = 有设备正在看，灰色 = 没在运行。'
 
   Send-Diagnostics $diagPath
 

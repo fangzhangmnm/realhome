@@ -74,7 +74,8 @@ small{color:#666} li{margin:4px 0}
 <li>平时只有一个待命的小程序（MediaMTX），不采集。有设备带着口令来看时才开始采集和编码，没人看 10 秒后自己停。</li>
 <li>只发画面，没有声音；观看端没有任何办法操作这台电脑。</li>
 <li>谁在什么时候看过：<code>logs\mediamtx.log</code>。</li>
-<li>登录 Windows 后自动待命。临时停：<b>停止.cmd</b>；彻底去掉：<b>卸载.cmd</b>。</li>
+<li>看得出它开没开：任务栏右下角的托盘里有一个显示器形状的图标——金色 = 待命，绿色 = 有设备正在看，灰色 = 没在运行。右键它可以看这一页、重新启动、停止。</li>
+<li>登录 Windows 后自动待命。入口在开始菜单的「RealHome PC 屏幕」里（配对信息、启动、停止、允许局域网设备观看、卸载）。</li>
 </ul>
 <p><small>文件夹：$(Esc $script:KitRoot)</small></p>
 </body></html>

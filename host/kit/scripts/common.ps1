@@ -17,6 +17,8 @@ $script:Mediamtx = Join-Path $script:BinDir 'mediamtx.exe'
 $script:HelperDll = Join-Path $script:KitRoot 'helper.dll'
 $script:ShortcutName = 'RealHome PC Screen.lnk'
 $script:FirewallRulePrefix = 'RealHome PC Screen'
+$script:StartMenuFolderName = 'RealHome PC ' + [char]0x5C4F + [char]0x5E55      # 「RealHome PC 屏幕」（用码点写，不依赖脚本文件的编码）
+$script:PowerShellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 function New-RandomDigits([int]$n) {
   $bytes = New-Object byte[] $n
@@ -173,7 +175,9 @@ function Get-FfmpegArgs($plan, [string]$sourceFilter, [string[]]$output, [string
 
 # 跑一个进程，等它结束或超时；窗口不显示。返回 @{ code; output; stdout; timedOut }：
 # output = 标准输出和标准错误合在一起（给日志看），stdout = 只有标准输出（要解析的时候用）。
-# 不用 PowerShell 的 `& exe 2>$null`：5.1 里 $ErrorActionPreference = 'Stop' 时，原生程序往标准错误写一行就会抛异常。
+# 两路输出各用一个异步的「读到结尾」来收。不用事件逐行收：事件回调的先后不保证，拼出来的行会乱序
+# （2026-12-22 出过：tailscale status --json 的行被拼乱，解析失败，装成了「没有 Tailscale」）。
+# 也不用 PowerShell 的 `& exe 2>$null`：5.1 里 $ErrorActionPreference = 'Stop' 时，原生程序往标准错误写一行就会抛异常。
 function Invoke-Hidden([string]$file, [string]$arguments, [int]$timeoutSec) {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $file
@@ -182,27 +186,25 @@ function Invoke-Hidden([string]$file, [string]$arguments, [int]$timeoutSec) {
   $psi.CreateNoWindow = $true
   $psi.RedirectStandardError = $true
   $psi.RedirectStandardOutput = $true
+  $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+  $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
   $p = New-Object System.Diagnostics.Process
   $p.StartInfo = $psi
-  $all = New-Object System.Text.StringBuilder
-  $outOnly = New-Object System.Text.StringBuilder
-  $onErr = { if ($EventArgs.Data -ne $null) { [void]$Event.MessageData.AppendLine($EventArgs.Data) } }
-  $onOut = { if ($EventArgs.Data -ne $null) { [void]$Event.MessageData[0].AppendLine($EventArgs.Data); [void]$Event.MessageData[1].AppendLine($EventArgs.Data) } }
-  $e1 = Register-ObjectEvent -InputObject $p -EventName ErrorDataReceived -Action $onErr -MessageData $all
-  $e2 = Register-ObjectEvent -InputObject $p -EventName OutputDataReceived -Action $onOut -MessageData @($all, $outOnly)
   [void]$p.Start()
-  $p.BeginErrorReadLine(); $p.BeginOutputReadLine()
+  $tOut = $p.StandardOutput.ReadToEndAsync()
+  $tErr = $p.StandardError.ReadToEndAsync()
   $timedOut = $false
   if (-not $p.WaitForExit($timeoutSec * 1000)) {
     $timedOut = $true
     try { $p.Kill() } catch { }
     [void]$p.WaitForExit(3000)
-  } else { $p.WaitForExit() }
-  Start-Sleep -Milliseconds 100
-  Unregister-Event -SourceIdentifier $e1.Name; Unregister-Event -SourceIdentifier $e2.Name
+  }
+  $out = ''; $err = ''
+  try { if ($tOut.Wait(5000)) { $out = [string]$tOut.Result } } catch { }
+  try { if ($tErr.Wait(5000)) { $err = [string]$tErr.Result } } catch { }
   $code = -1
   try { $code = $p.ExitCode } catch { }
-  return @{ code = $code; output = $all.ToString(); stdout = $outOnly.ToString(); timedOut = $timedOut }
+  return @{ code = $code; output = ($out + $err); stdout = $out; timedOut = $timedOut }
 }
 
 # --- MediaMTX 配置 ---
@@ -318,6 +320,41 @@ function Stop-KitProcesses {
   foreach ($p in $casts) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } catch { } }
   if (Test-Path $script:PidPath) { Remove-Item $script:PidPath -Force -ErrorAction SilentlyContinue }
 }
+# 托盘图标那个进程（按命令行里的脚本路径认）。
+function Stop-KitTray {
+  $me = $PID
+  $trays = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $me -and $_.CommandLine -like "*$(Join-Path $PSScriptRoot 'tray.ps1')*" })
+  foreach ($p in $trays) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue } catch { } }
+}
+function Start-KitTray([switch]$NoStart) {
+  $a = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$(Join-Path $PSScriptRoot 'tray.ps1')`""
+  if ($NoStart) { $a += ' -NoStart' }
+  Start-Process -FilePath $script:PowerShellExe -ArgumentList $a -WindowStyle Hidden
+}
+
+# 建一个快捷方式。WScript.Shell 遇到路径里的非 ASCII 字符可能出错，所以先在临时目录里用 ASCII 名字建好，再挪到位、改成要的名字。
+# 目标一律是 powershell.exe 加脚本路径（都是 ASCII），不直接指向中文名的 .cmd。
+function New-KitShortcut([string]$dir, [string]$name, [string]$scriptName, [string]$scriptArgs = '', [switch]$Hidden) {
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+  $tmp = Join-Path $env:TEMP ('rh-' + [guid]::NewGuid().ToString('N') + '.lnk')
+  $ws = New-Object -ComObject WScript.Shell
+  $lnk = $ws.CreateShortcut($tmp)
+  $lnk.TargetPath = $script:PowerShellExe
+  $a = '-NoProfile -ExecutionPolicy Bypass'
+  if ($Hidden) { $a += ' -WindowStyle Hidden' }
+  $a += " -File `"$(Join-Path $PSScriptRoot $scriptName)`""
+  if ($scriptArgs) { $a += " $scriptArgs" }
+  $lnk.Arguments = $a
+  $lnk.WorkingDirectory = $script:KitRoot
+  $lnk.WindowStyle = $(if ($Hidden) { 7 } else { 1 })
+  $lnk.Description = 'RealHome PC Screen'
+  $lnk.Save()
+  $final = Join-Path $dir "$name.lnk"
+  if (Test-Path -LiteralPath $final) { Remove-Item -LiteralPath $final -Force }
+  Move-Item -LiteralPath $tmp -Destination $final -Force
+  return $final
+}
+
 function Start-KitMediamtx {
   if (-not (Test-Path $script:LogDir)) { New-Item -ItemType Directory -Path $script:LogDir | Out-Null }
   $p = Start-Process -FilePath $script:Mediamtx -ArgumentList "`"$script:YmlPath`"" -WorkingDirectory $script:KitRoot -WindowStyle Hidden -PassThru

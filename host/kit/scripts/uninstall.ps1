@@ -4,7 +4,10 @@
 . (Join-Path $PSScriptRoot 'common.ps1')
 $cfg = Get-KitConfig
 Stop-KitProcesses
+Stop-KitTray
 Write-Host '已停止。'
+$menuDir = Join-Path ([Environment]::GetFolderPath('Programs')) $script:StartMenuFolderName
+if (Test-Path -LiteralPath $menuDir) { Remove-Item -LiteralPath $menuDir -Recurse -Force; Write-Host '已去掉开始菜单里的入口。' }
 
 $lnk = Join-Path ([Environment]::GetFolderPath('Startup')) $script:ShortcutName
 if (Test-Path $lnk) { Remove-Item -Force $lnk; Write-Host '已去掉自启的快捷方式。' }
@@ -36,3 +39,4 @@ if ($root -and (Test-Path (Join-Path $root 'scripts\common.ps1')) -and (Split-Pa
   Write-Host "安装文件夹两秒后删除：$root"
 }
 Write-Host '卸载完成。' -ForegroundColor Green
+Start-Sleep -Seconds 4
