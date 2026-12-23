@@ -1,0 +1,23 @@
+RealHome PC 屏幕 · 主机包
+
+把这台电脑的画面（游戏窗口，或整个屏幕）发给家里的其他设备看：iPad、别的电脑、Quest。
+只发画面，没有声音，观看端不能操作这台电脑。平时不采集，有设备带着口令来看才开始，没人看自己停。
+
+怎么装：双击「安装.cmd」。不要管理员。装完会打开一页「配对信息」，上面有口令和地址。
+装到哪：%LOCALAPPDATA%\RealHomeScreen。这个解压出来的文件夹装完可以删。
+
+其他几个文件：
+  显示配对信息.cmd      再看一次口令和地址
+  重新启动.cmd          改了 config.json 之后用
+  停止.cmd              临时停（下次登录还会自动待命）
+  允许局域网设备观看.cmd  给没装 Tailscale 的 Quest 用；会弹一次管理员确认，加两条只对本地子网开放的防火墙规则
+  撤销局域网放行.cmd    撤掉上面那两条规则
+  卸载.cmd              全部去掉
+
+安装时会做一次自检（采集这块屏幕一小段、编码后直接丢弃），并把一份不含口令的诊断信息（机型、显卡、自检结果）
+用 Tailscale 发给 config.json 里 diagnosticsTo 写的那台自己的设备；那一项是空的就不发。
+
+里面有什么：bin\mediamtx.exe（MediaMTX v1.23.0，MIT 许可）、bin\ffmpeg.exe（FFmpeg 9.1，gyan.dev 构建，GPL v3），
+scripts\ 里是 PowerShell 脚本（都是明文，可以打开看）。不装驱动，不装服务。
+
+Claude Fable 5.2 · 2026-12-22
