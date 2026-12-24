@@ -21,6 +21,7 @@
 // error body unwrapped for readability.
 
 import { getToken } from "./onedriveAuth.js";
+import { coverFinder } from "./worldFiles.js";
 
 const GRAPH_BASE = "https://graph.microsoft.com/v1.0";
 const APP_ROOT = "/me/drive/special/approot";
@@ -48,13 +49,11 @@ async function graphFetch(path, init = {}) {
   return resp;
 }
 
-// List all .glb files under the AppFolder root, with sibling .png matched
-// in by basename. Follows @odata.nextLink for users with >200 files
-// (cheap insurance — most users won't hit it).
-//
-// The sidecar convention: `world.glb` ↔ `world.png` in the same folder.
-// If a sibling png exists, its item id is attached so the caller can
-// fetch the thumbnail without an extra round-trip.
+// List all .glb files under the AppFolder root, each with its cover picture
+// (same name, png / jpg / jpeg / webp — pairing rule in worldFiles.js).
+// Follows @odata.nextLink for users with >200 files (cheap insurance — most
+// users won't hit it). The cover's item id is attached so the caller can
+// fetch it without an extra round-trip.
 //
 // Returns: [{ remoteId, name, etag, size, thumbnailRemoteId?, thumbnailEtag? }]
 export async function listAppFolderGlbs() {
@@ -68,19 +67,12 @@ export async function listAppFolderGlbs() {
     url = body["@odata.nextLink"] || null;
   }
 
-  // Index PNG sidecars by basename (filename minus `.png`).
-  const pngByBase = new Map();
-  for (const it of all) {
-    if (!it.file || !/\.png$/i.test(it.name)) continue;
-    const base = it.name.replace(/\.png$/i, "");
-    pngByBase.set(base, it);
-  }
+  const coverOf = coverFinder(all.filter((it) => it.file));
 
   return all
     .filter((it) => it.file && /\.glb$/i.test(it.name))
     .map((it) => {
-      const base = it.name.replace(/\.glb$/i, "");
-      const sidecar = pngByBase.get(base);
+      const sidecar = coverOf(it.name);
       return {
         remoteId: it.id,
         name: it.name,
@@ -186,7 +178,7 @@ export async function getAppFolderItemByName(filename) {
   }
 }
 
-// Upload a glb to the AppFolder. Returns the new driveItem (id, name, size,
+// Upload a glb (or its cover) to the AppFolder. Returns the new driveItem (id, name, size,
 // eTag).
 //
 // Uses simple PUT for blobs ≤4MB; otherwise createUploadSession + chunked
@@ -216,7 +208,7 @@ export async function uploadItemToAppFolder(filename, blob, { overwrite = false,
       `${APP_ROOT}:/${encName}:/content?@microsoft.graph.conflictBehavior=${conflict}`,
       {
         method: "PUT",
-        headers: { "Content-Type": "model/gltf-binary" },
+        headers: { "Content-Type": blob.type || "model/gltf-binary" },
         body: blob,
       },
     );

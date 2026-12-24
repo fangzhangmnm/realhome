@@ -41,6 +41,11 @@ Name objects (or materials) in Blender to give them meaning:
 
 1m in Blender = 1m in your home. Scene origin `(0, 0, 0)` is where you spawn.
 
+## Names and covers
+
+- Call the file `YYYYMMDD Name.glb`. The card shows the name and the date.
+- Put a picture with the same name next to it (`YYYYMMDD Name.png`, `.jpg` or `.webp`) and it becomes the cover. Adding a world by hand? Pick the picture together with the `.glb`.
+
 ---
 
 *By [@fangzhangmnm](https://github.com/fangzhangmnm). Built with [Claude Code](https://claude.com/claude-code).*

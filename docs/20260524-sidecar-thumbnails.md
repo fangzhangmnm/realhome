@@ -5,6 +5,11 @@ How world cards get their preview image. Lives in
 [src/onedriveGraph.js](../src/onedriveGraph.js) (sidecar discovery in
 the AppFolder), and [src/app.js](../src/app.js) (card render).
 
+> as-of 2026-12-24: covers may be png / jpg / jpeg / webp, a cached world picks up a
+> cover that is added, replaced or removed later, and a picture dropped in together
+> with a local glb becomes its cover. File naming rules:
+> [20261224-world-file-naming.md](20261224-world-file-naming.md).
+
 The journey here matters: we tried a runtime-render approach first, it
 failed quietly on Quest, and the sidecar pattern is what we ended up
 with. Pattern + the rejected alternatives are below.
@@ -42,8 +47,8 @@ visual artifact at runtime when an artist could provide it as an asset.
 
 ## The sidecar pattern
 
-Convention: `world.glb` ↔ `world.png` in the same folder. Artist drops
-a PNG of whatever they want as the preview.
+Convention: `world.glb` ↔ `world.png` (or `.jpg` / `.jpeg` / `.webp`) in the
+same folder. Artist drops a picture of whatever they want as the preview.
 
 ```
 worlds/                          (bundled)
@@ -95,7 +100,9 @@ When the user clicks ↓ to cache a GLB, `cacheWorld()` also pulls the
 sidecar (`provider.fetchThumbnail`) and stores it in IDB on the same
 record. Background sync's `checkRemoteUpdates` does the same on each
 poll, so when the artist updates the sidecar PNG, the cached IDB
-thumbnail refreshes too.
+thumbnail refreshes too. The cover's id and etag come from the fresh
+listing, not from the cached record, so a cover added after caching is
+found; an unchanged one (same id, same etag) is not downloaded again.
 
 ## When online, always try fresh
 
@@ -151,8 +158,9 @@ fetchThumbnail(url) → fetch(url) → blob
 
 OneDrive implementation:
 ```js
-listAppFolderGlbs() scans for .glb AND .png, matches by basename,
-attaches matching png's item id as thumbnailRemoteId
+listAppFolderGlbs() lists the folder once, coverFinder() (worldFiles.js)
+pairs each .glb with its same-name picture, whose item id becomes
+thumbnailRemoteId
 getThumbnailViewUrl(itemId) → Graph getItemMeta → @microsoft.graph.downloadUrl
 fetchThumbnail(itemId) → Graph /content download → blob
 ```
@@ -162,25 +170,20 @@ methods. This is the "default home vs OneDrive home should be treated
 as similarly as possible" requirement (user words) implemented as
 provider abstraction.
 
-## OneDrive list: include PNGs in the same query
+## OneDrive list: include covers in the same query
 
 Naive: list `.glb` files, then for each one, separately query the
 sibling `.png`. That's N+1 round-trips per menu open.
 
-Better: list everything (`.glb` AND `.png`) in one call, group by
-basename in app code, attach matching `.png` item id to each `.glb`
-entry:
+Better: list everything in one call and pair in app code:
 
 ```js
 const all = await listAllAppFolderChildren();    // single Graph call
-const pngByBase = new Map();
-for (const it of all) {
-  if (/\.png$/i.test(it.name)) pngByBase.set(it.name.replace(/\.png$/i, ""), it);
-}
+const coverOf = coverFinder(all);                // worldFiles.js
 return all.filter(it => /\.glb$/i.test(it.name)).map((g) => ({
   remoteId: g.id,
   name: g.name,
-  thumbnailRemoteId: pngByBase.get(g.name.replace(/\.glb$/i, ""))?.id || null,
+  thumbnailRemoteId: coverOf(g.name)?.id || null,
 }));
 ```
 
@@ -206,12 +209,11 @@ async getThumbnailViewUrl(remoteId) {
 
 ## Storing `thumbnailRemoteId` in the IDB record
 
-The IDB record persists `thumbnailRemoteId` so subsequent
-`checkRemoteUpdates` can re-pull the thumbnail using the stored key.
-Without this, after the first cache, we'd only know the world's
-remoteId — re-listing the provider would give us the new
-thumbnailRemoteId, but we'd have re-list overhead. Storing avoids
-that.
+The IDB record persists `thumbnailRemoteId` + `thumbnailEtag`: the card
+can show the cover before the provider list has come back, and
+`checkRemoteUpdates` can tell whether the listed cover is the one we
+already have. The listing is the authority — each successful poll brings
+the stored key up to date.
 
 ```js
 // worldStore.addWorld
@@ -223,16 +225,10 @@ that.
 
 ## Where local uploads fit (or don't)
 
-Local uploads (drag-drop a glb from filesystem) have no sidecar
-source. Card always shows gradient. The user could:
-
-- Upload to OneDrive too (auto-upload on drag-drop, default behavior).
-  Then the OneDrive sidecar pattern applies.
-- Drop a PNG separately at upload time — not implemented; would need a
-  way to associate the two files.
-
-For v1, local = gradient. Acceptable since most users will end up
-using OneDrive.
+Drop (or pick) the glb and its picture together: the picture is saved on
+the record as `thumbnail` with `thumbnailRemoteId = null`. If the world is
+uploaded to OneDrive, `pushCover` uploads the picture right after it, renamed
+to match, and fills in the key. A glb dropped alone shows the gradient.
 
 ## Files
 

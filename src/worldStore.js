@@ -17,8 +17,11 @@
 //                                  local    → null
 //     remoteEtag          string|null  last seen etag/cTag, for If-None-Match
 //     remoteName          string|null  actual remote filename (may differ from `name`)
-//     thumbnail           Blob|null    cached sidecar PNG bytes (offline preview)
-//     thumbnailRemoteId   string|null  opaque key for sidecar re-fetch
+//     thumbnail           Blob|null    cover picture bytes (offline preview)
+//     thumbnailRemoteId   string|null  opaque key for cover re-fetch; null with a
+//                                  thumbnail present = dropped in by the user, not
+//                                  on the cloud (yet)
+//     thumbnailEtag       string|null  cover etag last fetched, to skip re-downloads
 //
 //   ── v3 additions (see docs/20260524-sync-constraints.md) ──
 //     pinned              bool     "Top + High protection level" — never auto-evicted.
@@ -151,6 +154,7 @@ export async function addWorld(blob, name, opts = {}) {
     remoteEtag: opts.remoteEtag || null,
     remoteName: opts.remoteName || null,
     optimized: opts.optimized || false,
+    thumbnail: opts.thumbnail || null,
     thumbnailRemoteId: opts.thumbnailRemoteId || null,
     // v3 sync-state fields. Caller-controlled. Defaults match constraint #2:
     //   - user uploads / user-cached items default pinned=true (caller can
@@ -239,17 +243,6 @@ export async function updateRemoteSync(id, blob, etag, opts = {}) {
   r.byteLength = blob.size;
   r.remoteEtag = etag;
   if (opts.optimized !== undefined) r.optimized = opts.optimized;
-  await reqP(store.put(r));
-}
-
-// Save a thumbnail Blob onto an existing record. Called lazily by the
-// thumbnail pipeline — cards render with a placeholder while the renderer
-// catches up in the background, then this swap-in fires + the UI re-renders.
-export async function setThumbnail(id, blob) {
-  const store = await tx("readwrite");
-  const r = await reqP(store.get(id));
-  if (!r) return;
-  r.thumbnail = blob;
   await reqP(store.put(r));
 }
 

@@ -82,7 +82,7 @@ What artists put in their glbs that the app reads:
   scene. Player resets to this world-space position + Y rotation on
   world load and on respawn. Without one, player lands at origin.
 - **Sidecar thumbnail** — a PNG next to the glb with the same basename
-  (`house.glb` ↔ `house.png`). For bundled worlds, served from
+  (`house.glb` ↔ `house.png`, also jpg / jpeg / webp). For bundled worlds, served from
   `./worlds/`. For OneDrive, dropped in the AppFolder. Auto-discovered
   and shown on the world's card. Optional — gradient placeholder if
   missing.

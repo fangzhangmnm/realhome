@@ -11,7 +11,6 @@ import {
   findByRemoteId, updateRemoteSync, requestPersist,
   migrateLegacyTombstones,
   clearAllWorlds, clearAllSettings,
-  setThumbnail,
   getSetting, setSetting,
   applySyncPatch,
   isTombstoned, insertTombstone, deleteTombstone,
@@ -23,6 +22,7 @@ import { worldSession } from "./worldSession.js";
 import { createWorldLifecycle } from "./worldLifecycle.js";
 import { createHud } from "./hud.js";
 import { createGalleryView } from "./galleryView.js";
+import { pickWorldAndCover, coverNameFor, cloudFactsPatch } from "./worldFiles.js";
 import { makeIcon, formatBytes, show, hide } from "./format.js";
 import { isOneDriveConfigured, SEATED_BUMP_M } from "./config.js";
 import { installSwUpdates } from "./swUpdates.js";
@@ -290,8 +290,7 @@ refreshButton.addEventListener("click", async (e) => {
 // --- File picker ---
 pickButton.addEventListener("click", (e) => { e.stopPropagation(); fileInput.click(); });
 fileInput.addEventListener("change", () => {
-  const f = fileInput.files?.[0];
-  if (f) loadFile(f);
+  loadFiles(fileInput.files);
   fileInput.value = "";  // allow re-picking the same file
 });
 
@@ -303,8 +302,7 @@ window.addEventListener("dragleave", (e) => {
 window.addEventListener("drop", (e) => {
   e.preventDefault();
   hide(dropOverlay);
-  const f = e.dataTransfer?.files?.[0];
-  if (f) loadFile(f);
+  loadFiles(e.dataTransfer?.files);
 });
 
 // --- Worlds list (event delegation, list re-renders on changes) ---
@@ -501,7 +499,8 @@ async function handleDeleteRemote(id) {
 
 // --- World loading paths ---
 //
-// loadFile is the local-side ingest path (file picker + drag/drop). Per
+// loadFiles is the local-side ingest path (file picker + drag/drop): one glb,
+// plus the picture that came with it as its cover. Per
 // constraint #4 (in-app upload semantics):
 //   - signed in at drag time → save locally + mark pendingUpload=true,
 //     push opportunistically. Retry across sessions until success.
@@ -543,8 +542,10 @@ const pcScreen = createPcScreen({
 // 无头测试用的只读快照（网址带 ?pcScreenDebug 才挂；不含地址和口令）。
 if (new URLSearchParams(location.search).has("pcScreenDebug")) window.__pcScreenDebug = () => pcScreen.debugState();
 
-async function loadFile(file) {
-  if (!/\.(glb|gltf)$/i.test(file.name)) { setStatus("not a .glb/.gltf"); return; }
+async function loadFiles(files) {
+  if (!files?.length) return;
+  const { world: file, cover } = pickWorldAndCover(files);
+  if (!file) { setStatus("not a .glb/.gltf"); return; }
   await worldLifecycle.run(`upload:${file.name}`, async () => {
     hudName.textContent = file.name;
     showLoading("Loading", file.name, -1);
@@ -561,6 +562,7 @@ async function loadFile(file) {
       source: "local",
       pinned: true,
       pendingUpload: signedIn,
+      thumbnail: cover,
     });
     return {
       result,
@@ -668,11 +670,26 @@ async function pushRecord(rec) {
       remoteFound: true,
       lastSyncedAt: Date.now(),
     });
+    await pushCover(provider, rec, uploadName, overwrite);
     return "ok";
   } catch (err) {
     hideProgress();
     logError(`upload:${rec.name}`, `OneDrive upload: ${err.message || err}`);
     return "fail";
+  }
+}
+
+// Upload the cover the user dropped in with a world, next to that world and
+// under its name. Runs after the world itself is safely up; a failure here is
+// logged and leaves the local cover in place.
+async function pushCover(provider, rec, worldName, overwrite) {
+  if (!rec.thumbnail || rec.thumbnailRemoteId) return;
+  const name = coverNameFor(worldName, rec.thumbnail);
+  try {
+    const up = await provider.upload(name, rec.thumbnail, { overwrite });
+    await applySyncPatch(rec.id, { thumbnailRemoteId: up.remoteId, thumbnailEtag: up.etag });
+  } catch (err) {
+    logError(`upload:${name}`, `OneDrive upload (cover): ${err.message || err}`);
   }
 }
 
@@ -809,9 +826,8 @@ function installWorld(result, name) {
 //
 // `quiet`: suppresses the HUD chatter for background invalidation checks.
 // `thumbnailRemoteId`: when provided (and the provider has fetchThumbnail),
-//                      a sidecar PNG is pulled into IDB after the world is
-//                      saved. Sidecar fetch failures are silent — the
-//                      gradient placeholder shows through.
+//                      remembered so the cover can be pulled into IDB after
+//                      the world is saved (refreshThumbnailForRec).
 // `quietErrors`: keep the download progress bar, but don't write a persistent
 // error-log entry / "fetch failed" status when the fetch dies. Used by the
 // enter-time freshness check (handleEnter) so a re-enter while offline doesn't
@@ -865,24 +881,24 @@ async function cacheWorld(source, remoteId, name, opts = {}) {
   return rec;
 }
 
-// Refresh the sidecar thumbnail for a cached world. Called from:
-//   - handleCache (manual ↓): grabs the first sidecar at cache time
-//   - checkRemoteUpdates (background): re-pulls thumbnails alongside the
-//     glb update check so the IDB image stays current when the artist
-//     changes the sidecar PNG
-// `idOverride` lets the manual path pass a fresh thumbnailRemoteId from
-// the provider.list() result, in case it's newer than what's in IDB.
+// Bring a cached world's cover up to date. Called from:
+//   - handleCache (manual ↓): grabs the first cover at cache time
+//   - checkRemoteUpdates (background): the listing says which cover the world
+//     has NOW — added after caching, replaced by another file, or edited
+// `thumbId` / `etag` come from the provider.list() entry. Same id + same etag
+// + bytes already here = nothing to download.
 // Failure is silent — the gradient placeholder is the fallback.
-async function refreshThumbnailForRec(rec, idOverride = null) {
-  if (!rec) return;
-  const thumbId = idOverride || rec.thumbnailRemoteId;
-  if (!thumbId) return;
+async function refreshThumbnailForRec(rec, thumbId, etag = "") {
+  if (!rec || !thumbId) return;
+  if (rec.thumbnail && etag && rec.thumbnailRemoteId === thumbId && rec.thumbnailEtag === etag) return;
   const p = getProvider(rec.source);
   if (!p?.fetchThumbnail) return;
   try {
     const blob = await p.fetchThumbnail(thumbId);
     if (blob) {
-      await setThumbnail(rec.id, blob);
+      await applySyncPatch(rec.id, {
+        thumbnail: blob, thumbnailRemoteId: thumbId, thumbnailEtag: etag || null,
+      });
       renderWorldsList().catch(() => {});
     }
   } catch (err) {
@@ -928,11 +944,13 @@ async function checkRemoteUpdates() {
     for (const w of cachedForSource) {
       const matchingItem = seen.get(w.remoteId);
       if (matchingItem) {
-        // Found upstream. Un-ghost if it was a ghost; refresh content if etag changed.
-        if (!w.remoteFound) {
-          await applySyncPatch(w.id, { remoteFound: true, lastSyncedAt: Date.now() });
+        // Found upstream. Un-ghost, follow a rename, drop a removed cover;
+        // then refresh content if etag changed.
+        const patch = cloudFactsPatch(w, matchingItem);
+        if (Object.keys(patch).length) {
+          await applySyncPatch(w.id, { ...patch, lastSyncedAt: Date.now() });
         }
-        cacheWorld(w.source, w.remoteId, w.name, { quiet: true })
+        cacheWorld(w.source, w.remoteId, patch.name || w.name, { quiet: true })
           .then((rec) => {
             if (rec && rec.remoteEtag !== w.remoteEtag) {
               const isCurrent = worldSession.isCurrent({ id: rec.id, source: rec.source, remoteId: rec.remoteId });
@@ -941,7 +959,8 @@ async function checkRemoteUpdates() {
             }
           })
           .catch((err) => console.warn(`refresh ${w.source}:${w.remoteId}:`, err));
-        refreshThumbnailForRec(w).catch(() => {});
+        refreshThumbnailForRec(w, matchingItem.thumbnailRemoteId, matchingItem.thumbnailEtag)
+          .catch(() => {});
       } else if (!ghostingAll) {
         // Genuinely missing from a successful list → mark ghost.
         // Keep blob (constraint P1.8 — ghosts never auto-delete).

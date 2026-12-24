@@ -9,7 +9,7 @@
 //   fetch(remoteId, ifNoneMatch?):                 pull one item
 //     → Promise<{ blob, etag }>                    new bytes
 //     → Promise<null>                              304 / offline / unchanged
-//   fetchThumbnail?(item):                         pull sidecar PNG bytes
+//   fetchThumbnail?(item):                         pull cover bytes
 //     → Promise<Blob | null>                       null = no sidecar / 404
 //
 // Thumbnail strategy:
@@ -17,9 +17,9 @@
 //     (world.glb → world.png). Card binds <img src> directly; browser
 //     handles cache + 404 via onerror.
 //   - onedrive: thumbnailRemoteId comes from the AppFolder listing
-//     (sibling .png matched by basename). cacheWorld fetches the bytes
-//     once at cache time and stores in IDB alongside the world blob.
-//   - local: no sidecar source. Card shows the gradient placeholder.
+//     (same-name picture, see worldFiles.js). Fetched into IDB when the
+//     world is cached, re-fetched when the cover's id / etag changes.
+//   - local: the picture dropped in together with the glb, if any.
 //
 // app.js's cacheWorld() routes between providers by `source` and shares one
 // flow for add / update / thumbnail across all of them.

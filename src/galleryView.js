@@ -13,6 +13,7 @@ import { listWorlds, isTombstoned } from "./worldStore.js";
 import { providers, getProvider } from "./providers.js";
 import { worldSession } from "./worldSession.js";
 import { makeIcon, formatBytes, formatRelativeTime } from "./format.js";
+import { parseWorldName, compareWorldNames } from "./worldFiles.js";
 
 export function createGalleryView({ worldsListEl, logError, clearError }) {
   // Render token: every renderWorldsList increments this and captures it. Any
@@ -61,7 +62,7 @@ export function createGalleryView({ worldsListEl, logError, clearError }) {
       (async () => {
         let items;
         try {
-          items = await p.list();
+          items = (await p.list()).sort((a, b) => compareWorldNames(a.name, b.name));
           clearError(`provider:${p.source}:list`);
         } catch (err) {
           placeholder?.remove();
@@ -199,10 +200,19 @@ export function createGalleryView({ worldsListEl, logError, clearError }) {
     // Info overlay (bottom)
     const info = document.createElement("div");
     info.className = "world-info";
+    const { title, date } = parseWorldName(w.name);
     const nameSpan = document.createElement("span");
     nameSpan.className = "world-name";
-    nameSpan.textContent = w.name;
+    nameSpan.textContent = title;
     info.appendChild(nameSpan);
+    // Below the name, so the name sits clear of the action buttons.
+    if (date && date !== title) {
+      const dateSpan = document.createElement("span");
+      dateSpan.className = "world-date";
+      dateSpan.textContent = date;
+      info.appendChild(dateSpan);
+    }
+    li.title = w.name;            // full file name on hover
 
     const metaSpan = document.createElement("span");
     metaSpan.className = "world-meta";

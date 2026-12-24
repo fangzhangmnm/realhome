@@ -320,6 +320,12 @@ button {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.world-date {
+  font-size: 10.5px;
+  color: rgba(232, 214, 168, 0.75);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
 .world-meta {
   font-size: 10.5px;
   color: rgba(232, 214, 168, 0.55);

@@ -2,6 +2,9 @@
 
 > as-of v? / 2026-06-26 — implemented in `src/worldConvention.js`, consumed by `src/worldLoader.js`.
 
+> This is about names INSIDE a glb. What the file itself and its cover are called:
+> [20261224-world-file-naming.md](20261224-world-file-naming.md).
+
 How a `.glb` author (in Blender) tells RealHome which meshes are colliders, which
 are invisible, and which belong to the distant backdrop. All of it is driven by
 **object names and material names** — no custom glTF extensions, no sidecar.

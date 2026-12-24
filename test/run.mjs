@@ -5,5 +5,6 @@ import "./page-title.test.mjs";
 import "./pc-screen-receiver.test.mjs";
 import "./pc-screen-model.test.mjs";
 import "./pc-screen-guard.test.mjs";
+import "./world-files.test.mjs";
 import { run } from "./runner.mjs";
 run();

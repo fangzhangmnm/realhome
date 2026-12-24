@@ -87,7 +87,7 @@
       <header class="top-bar">
         <h1 class="brand">RealHome</h1>
         <div class="top-actions">
-          <button id="pickButton" type="button" class="top-button" title="Add a world from your device">
+          <button id="pickButton" type="button" class="top-button" title="Add a world from your device — pick its cover picture together with it">
             <span class="top-button-glyph">+</span>
             <span class="top-button-label">Add</span>
           </button>
@@ -110,7 +110,7 @@
             <span></span><span></span><span></span>
             <span id="menuToggleBadge" class="menu-toggle-badge hidden" title="OneDrive not signed in"></span>
           </button>
-          <input type="file" id="fileInput" accept=".glb,.gltf,model/gltf-binary,model/gltf+json" hidden />
+          <input type="file" id="fileInput" accept=".glb,.gltf,model/gltf-binary,model/gltf+json,.png,.jpg,.jpeg,.webp" multiple hidden />
         </div>
       </header>
 
@@ -212,7 +212,7 @@
 
     <!-- Drag-drop overlay -->
     <div id="dropOverlay" class="drop-overlay hidden">
-      <p>Drop .glb to load</p>
+      <p>Drop .glb to load<br />+ a picture for its cover</p>
     </div>
 
     <!-- Enter-prompt overlay. Shown when a world finishes loading but the
@@ -303,6 +303,6 @@
     <!-- Built by scripts/build.sh → ./dist/realhome-<hash>.mjs (content-hashed).
          three / msal stay external via the importmap above (vendor not bundled).
          build.sh seds this hash; don't hand-edit the filename. -->
-    <script type="module" src="./dist/realhome-16c4e6c0ebb5.mjs"></script>
+    <script type="module" src="./dist/realhome-8ea74d2c131b.mjs"></script>
   </body>
 </html>
